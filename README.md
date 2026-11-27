@@ -223,6 +223,14 @@ docker compose up -d --build
 
 容器内访问宿主机上的 ha-3d-home 发布：Mac/Windows 填 `http://host.docker.internal:8099`，Linux 填宿主机内网 IP。
 
+**公开镜像（CNB）**：公开仓库 <https://cnb.cool/sunhuipeng/ha3d-images>（打开后点顶部「**制品**」查看全部镜像与 tag），无需登录即可拉取，amd64 + arm64 多架构：
+
+```bash
+docker pull docker.cnb.cool/sunhuipeng/ha3d-images/ha3d-plugin-studio:latest
+```
+
+用公开镜像部署：删掉 `docker-compose.yml` 里的 `build: .`，把 `image:` 改成 `docker.cnb.cool/sunhuipeng/ha3d-images/ha3d-plugin-studio:latest`，再 `docker compose up -d`（首次自动拉取；更新用 `docker compose pull && docker compose up -d`）。端口 `8098`、数据卷 `./data`、环境变量沿用自带 compose，升级镜像不丢数据。
+
 **推送到内网仓库**（默认只推 `linux/arm64`，同 ha-3d-home 的 `push:image` 体系）：
 
 每次执行先把 `package.json` 的 `version` 递增一位（默认 patch，`1.0.0 → 1.0.1`），
