@@ -179,5 +179,5 @@ function buildCatalogManifest(proj, bump) {
 module.exports = {
   FALLBACK_TYPES, TYPE_LABELS, ITEM_ID_RE,
   slugOf, uniqueId, itemDef, normalizeCatalog, newCatalogProject,
-  validateCatalog, checkItems, buildCatalogManifest,
+  validateCatalog, checkItems, buildCatalogManifest, bumpVersion,
 };

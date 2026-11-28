@@ -12,7 +12,7 @@
 ## 目录
 
 - [一、快速开始](#一快速开始)：五个项目的关系、本地开发、Docker 部署（完整 compose 示例）、镜像
-- [二、MCP 与 AI 开发](#二mcp-与-ai-开发)：44 个工具清单
+- [二、MCP 与 AI 开发](#二mcp-与-ai-开发)：46 个工具清单
 - [三、参考与维护](#三参考与维护)：相关文档、开源协议、更新维护
 
 ---
@@ -23,7 +23,7 @@
 
 | 项目 | 仓库地址 | 作用 |
 |---|---|---|
-| **ha-3d-home**（本项目） | <https://gitee.com/sunhuip/ha-3d-home.git> | 运行时：跑起来的 3D 可视化服务，2D 编辑 + 3D 展示 + HA 全代理，插件与家具的宿主 |
+| **ha-3d-home** | <https://gitee.com/sunhuip/ha-3d-home.git> | 运行时：跑起来的 3D 可视化服务，2D 编辑 + 3D 展示 + HA 全代理，插件与家具的宿主 |
 | **ha3d-plugin-studio**（本项目） | <https://gitee.com/sunhuip/ha3d-plugin-studio.git> | 插件工坊：可视化开发 / 预览插件的编辑器，做设备插件、背景插件、家具项目，做好后一键发布到 home |
 | **ha3d-skill** | <https://gitee.com/sunhuip/ha3d-skill.git> | AI 技能包：给 AI Agent 用的开发技能（含 studio 的 MCP 工具说明），让 AI 能按规范开发插件 |
 | **ha3d-app** | <https://gitee.com/sunhuip/ha3d-app.git> | Android 壳：WebView 承载展示页，提供全屏 / 遥控按键转发 / 服务器地址设置等原生能力 |
@@ -46,7 +46,7 @@ npm run serve                   # 启动服务 → http://localhost:8098
 
 ### 1.3 Docker 部署（完整 compose 示例）
 
-仓库自带 `docker-compose.yml`，单容器、数据走卷。下面是一份**完整示例**，与仓库版本一致，注释说明了每一项；不需要的项直接删掉即可：
+仓库自带 `docker-compose.yml`（`build: .` 本地构建）。下面是一份**公开镜像变体**，把 `build` 换成 `docker.cnb.cool/...` 镜像，其余端口、数据卷与环境变量与仓库版本一致；不需要的项直接删掉即可：
 
 ```yaml
 services:
@@ -67,8 +67,8 @@ services:
       #
       # MCP 接入地址：http://主机IP:8098/mcp/sse （WorkBuddy 里添加这个地址即可）
       # 发布目标：在页面设置里填 remote.host：
-      #   Mac/Windows 容器访问宿主机上的 ha-3d-home → http://host.docker.internal:8099
-      #   Linux      容器访问宿主机上的 ha-3d-home → http://宿主机内网IP:8099
+      #   Mac/Windows 容器访问宿主机上的 ha-3d-home → http://host.docker.internal:8077
+      #   Linux      容器访问宿主机上的 ha-3d-home → http://宿主机内网IP:8077
       #   Linux 也可在 compose 里加：extra_hosts: ["host.docker.internal:host-gateway"]
     mem_limit: 256m                 # GLB 拆分 / 打包时会多吃一些内存
 ```
@@ -86,8 +86,8 @@ docker compose pull && docker compose up -d   # 用现成镜像时更新到最�
 | 端口 | `8098`（编辑台 + MCP 同端口） |
 | 数据卷 | `./data:/data` —— 插件项目与全局配置，升级镜像不丢 |
 | 健康检查 | `GET /api/health`（如需自动探活可在 compose 里加 `healthcheck`） |
-| 环境变量 | `PORT`（默认 8098）、`HA3D_STUDIO_DATA_DIR`（容器内 `/data`）、`DEBUG`（可选） |
-| 发布到 home | 容器内访问宿主机 ha-3d-home：Mac/Windows 填 `http://host.docker.internal:8099`，Linux 填宿主机内网 IP |
+| 环境变量 | `PORT`（默认 8098）、`HA3D_STUDIO_DATA_DIR`（容器内 `/data`）、`DEBUG`（可选）。注意：前端 `WS_URL` 写死 `:8098`，改 `PORT` 会让 HTTP/MCP 正常但 WS 中继全断；部署请保持 8098 或连同前端一起改后重建 |
+| 发布到 home | 容器内访问宿主机 ha-3d-home（默认 `:8077`）：Mac/Windows 填 `http://host.docker.internal:8077`，Linux 填 `http://宿主机内网IP:8077` |
 
 ### 1.4 公开镜像（CNB）
 
@@ -103,7 +103,7 @@ docker pull docker.cnb.cool/sunhuipeng/ha3d-images/ha3d-plugin-studio:latest
 
 ## 二、MCP 与 AI 开发
 
-### 2.1 MCP 能力（44 个工具）
+### 2.1 MCP 能力（46 个工具）
 
 服务内置 MCP Server（SSE 传输），连接地址：
 
@@ -113,7 +113,7 @@ http://localhost:8098/mcp/sse
 
 在 WorkBuddy 等支持 MCP 的客户端中添加该地址即可。启动页右下角的 **⛓ MCP 接入** 按钮会展示 `mcpServers` 配置供一键复制 —— 这份 JSON 由服务端 `GET /api/mcp-config` 拼装（端口取启动时的 `PORT`、主机名取请求 Host；开发模式下前端在 Vite 端口，接口会自动换回服务端口），客户端不写死任何端口。
 
-> 44 个工具各自的实现归属（纯服务端 / 纯前端 / 前后端协作）见 [MCP-ARCHITECTURE.md](./MCP-ARCHITECTURE.md)。
+> 46 个工具各自的实现归属（24 纯服务端 / 16 纯前端 / 6 前后端协作）见 [MCP-ARCHITECTURE.md](./MCP-ARCHITECTURE.md)。
 
 工具一览（按用途排列）：
 
@@ -138,6 +138,7 @@ http://localhost:8098/mcp/sse
 | `studio_open_project` | 让编辑页切换到指定项目（URL 直跳） |
 | `studio_view` | 转模型 / 移模型、转相机 / 平移 / 缩放（先摆姿态再出图） |
 | `studio_screenshot` | 按预设视角（iso / front / top…）截图 |
+| `studio_card_screenshot` | 截控制卡预览（DOM → PNG，低频，只核布局；卡内元素状态由人验收） |
 | `studio_set_entity` | 给绑定实体推状态，验证「状态变化 → 造型变化」 |
 | `studio_click` / `studio_label` | 模拟点击设备 / 读取状态标签 |
 | `studio_set_style` | 切换样式，验证多造型 |
@@ -147,12 +148,29 @@ http://localhost:8098/mcp/sse
 | `studio_get_model` | 返回该 GLB 的**完整 `url` 路径** + 字节数 / 魔数校验；AI 把 `url` 拼到 MCP 服务器地址后自行下载，节点树、顶点、包围盒、尺寸、材质明细由 AI 下载后用 Python / Node.js 直接解析（零依赖，不引 three.js 等第三方库）。MCP 不写本机文件 |
 | `studio_split_model` | 按顶层节点把 GLB 拆成多个独立部件模型（顶点已烘焙世界变换，**服务端执行**） |
 | `studio_delete_model` | 删除**插件项目**的模型文件，并返回仍在引用它的代码行；家具包请改用 `studio_delete_catalog_items` |
+| `studio_delete_models` | 批量删除**插件项目**的模型文件（家具包请改用 `studio_delete_catalog_items`） |
 | `studio_rename_model` | 重命名模型文件，并返回仍在用旧文件名的代码行 |
 | `studio_fix_model_materials` | 修复 GLB 材质发黑（sRGB 未转 / metallic 偏高 / roughness 偏低 / 压暗扩展）；**原地改写不留备份**（幂等可反复跑），`dryRun` 只体检 |
 | `studio_get_runtime` | 运行期体检：渲染错误、当前样式与参数实际取值、实体状态、引擎实例数、浏览器控制台报错（含被引擎吞掉的 `update` 异常） |
 | `studio_reload` | 刷新编辑页（加载新构建） |
 | `studio_export_project` | 导出插件压缩包（zip 以 base64 放在返回的 `zipBase64` 字段，不落盘、不改版本号）。返回里的 `configDrift` 是「配置 vs 快照」的差异（不阻断导出） |
 | `studio_publish_project` | 发布到 ha-3d-home（远程安装 + 版本号写回）。返回里的 `configDrift` 同上 |
+
+**家具包项目（`kind:catalog`）**
+
+| 能力 | 说明 |
+| --- | --- |
+| `studio_list_catalog_items` | 只返回 `items` 数组（每项全量属性 + `modelFile`），不解析 GLB、不附带额外顶层字段 |
+| `studio_get_catalog_item` | 单件详情：全量属性 + 模型文件信息（含 `model.url` 下载地址，AI 自行下载，MCP 不写本机文件） |
+| `studio_set_catalog_item` | 全量属性覆盖：单件整条替换，或整张清单替换（`merge=true` 才增量合并） |
+| `studio_upload_catalog_model` | 上传本机 GLB（可多个）+ 同时写好右侧属性配置 |
+| `studio_delete_catalog_items` | 删家具：按 `itemIds` 移除条目，默认连模型文件一起删并同步 `catalog.items`；删单件也用它 |
+| `studio_get_catalog_types` | 读取分类枚举（代理 home 的 `/api/catalog`）及当前包各分类使用统计 |
+| `studio_select_catalog_item` | 点选清单条目并等 GLB 真正进场景，返回实测包围盒与相机状态（纯前端 UI 状态，不落盘） |
+| `studio_get_catalog_selection` | 读取当前预览的家具条目（纯前端，不落盘） |
+| `studio_refresh_catalog` | 让前端重扫 `models/` 目录重建清单（服务端触发 + 前端执行） |
+| `studio_export_catalog` | 导出家具包 ZIP（base64 放在 `zipBase64`，不落盘、不改版本号） |
+| `studio_publish_catalog` | 发布家具包到 ha-3d-home（远程安装 + 版本号写回） |
 
 > 项目 id 可省略：自动使用当前打开了编辑页的项目。截图 / 写码立即运行等前端中继工具依赖浏览器打开着编辑页。
 > **同时开了多个标签页时，先 `studio_single_window` 收敛成一个再动手** —— 否则截图、调参、写码可能落到不同标签页，看到的画面和代码对不上。

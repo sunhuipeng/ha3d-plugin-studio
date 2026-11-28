@@ -16,7 +16,7 @@
  */
 import { normalizeAttrsYaml } from './attrs-yaml';
 
-export const FIELD_TYPE_VALUES = ['number', 'text', 'enum'];
+const FIELD_TYPE_VALUES = ['number', 'text', 'enum'];
 
 /** 列表值拆分（与 server/lib/field-schema.js 的 splitList 同口径）：
  *  接受数组原样返回 / 逗号（半角全角）与空白分隔的字符串，去空项。 */

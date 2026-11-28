@@ -8,7 +8,7 @@ import { ElMessage } from 'element-plus';
 import { Plus, Setting, Upload, Connection } from '@element-plus/icons-vue';
 import { useStudio } from '../stores';
 import { copyText } from '../lib/clipboard';
-const { act, project, ui } = useStudio();
+const { act, project } = useStudio();
 
 /* ---- 新建项目（虚线卡片 → 弹窗：先选类型 kind，再填名称） ----
  * kind 在建项目时定死，之后不可改 —— 两类的数据结构与编辑页完全不同：

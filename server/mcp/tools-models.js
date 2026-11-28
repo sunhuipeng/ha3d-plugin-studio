@@ -1,4 +1,4 @@
-/* 模型域工具：upload_model / get_model / list_models / split_model / delete_model / rename_model / fix_model_materials
+/* 模型域工具（8 个）：upload_model / get_model / list_models / split_model / delete_model / delete_models / rename_model / fix_model_materials
  *
  * GLB 边界（2026-11-12 定）：本域只做「静态文件集合」的文件级操作 + 两类服务端写操作。
  *   · 服务端保留：split_model（拆分，split-glb.js 需逐顶点烘焙）、fix_model_materials（修材质发黑）；
@@ -15,8 +15,7 @@ const fs = require('fs');
 const path = require('path');
 const { z } = require('zod');
 const { modelsDir, ensureDir, readProject } = require('../lib/config');
-const { splitGlb, splitGlbOne } = require('../lib/split-glb');
-const { fixGlbMaterials } = require('../lib/fixglb');
+const { runGlbTask } = require('../lib/glb-tasks');
 const hub = require('../lib/ws-hub');
 const H = require('./helpers');
 
@@ -55,8 +54,7 @@ function register(server) {
     + '**把它拼到你连接 MCP 服务器的地址后面，用 curl / 本地脚本直接下载这个 .glb**。'
     + 'MCP 本身不写任何本机文件（没有 saveTo 参数）。'
     + '服务端不解析 GLB 内容：节点树、顶点/三角面、包围盒 w·d·h、材质贴图、动画等详细数据，'
-    + '都下载到本机后用 Python 或 Node.js 自己解析（GLB = 12 字节头 + JSON chunk + BIN chunk，读 accessors 即可，'
-    + '零依赖，不要引入 three.js 等第三方库）；'
+    + '都' + H.GLB_HINT.parse + '；'
     + '改好的模型用 studio_upload_model 覆盖上传（家具包用 studio_upload_catalog_model）',
     {
       projectId: z.string().optional(),
@@ -70,24 +68,24 @@ function register(server) {
           throw new Error('file 参数不合法（只取文件名，防目录穿越）: ' + name);
         }
         const src = path.join(modelsDir(pid), name);
-        if (!fs.existsSync(src)) {
-          const have = H.modelsWithSize(pid).map((m) => m.file).join(', ') || '（无）';
-          throw new Error('模型不存在: ' + name + '（该项目现有: ' + have + '）');
-        }
-        const buf = fs.readFileSync(src);
-        const isGlb = buf.length >= 12 && buf.readUInt32LE(0) === 0x46546c67;
+        if (!fs.existsSync(src)) throw H.modelMissingError(pid, name);
+        /* 只需要头部 12 字节 + 文件大小，不必把整个 GLB 读进内存 */
+        const { size } = await fs.promises.stat(src);
+        const head = Buffer.alloc(12);
+        const fh = await fs.promises.open(src, 'r');
+        try { await fh.read(head, 0, 12, 0); } finally { await fh.close(); }
+        const isGlb = size >= 12 && head.readUInt32LE(0) === 0x46546c67;
         const url = `/api/projects/${pid}/models/${encodeURIComponent(name)}`;
         return H.text({
           ok: true,
           projectId: pid,
           file: name,
           url,
-          bytes: buf.length,
+          bytes: size,
           format: isGlb ? 'glb' : 'unknown',
           hint: isGlb
             ? '把 url 拼到你连接的 MCP 服务器地址后即可下载该 .glb；MCP 不写本机文件。'
-              + '下载后用 Python 或 Node.js 自己解析（12 字节头 + JSON chunk + BIN chunk，读 accessors 拿节点树/包围盒/材质，'
-              + '零依赖即可，不要引入 three.js 等第三方库）；解析出的节点名可用于 studio_split_model 的 node 参数'
+              + H.GLB_HINT.parse + '；解析出的节点名可用于 studio_split_model 的 node 参数'
             : '文件头不是 GLB 魔数：可能不是有效 glb，下载后请用 Python / Node.js 自行核对文件内容',
         });
       } catch (e) { return H.fail(e.message); }
@@ -100,18 +98,17 @@ function register(server) {
     'studio_list_models',
     '列出当前项目 models/ 里的全部模型（不传 projectId 就是当前打开的项目）：文件名、大小、更新时间、被代码引用的行数、HTTP URL。'
     + '只返回文件信息，不解析 GLB 内容；每项都带完整 url 路径，拼上 MCP 服务器地址即可下载，'
-    + '需要结构/包围盒/材质时下载后用 Python 或 Node.js 自己解析（零依赖，不要引入 three.js 等第三方库）。上传、删除、改名前后对账用',
+    + '需要结构/包围盒/材质时下载后' + H.GLB_HINT.parseShort + '。上传、删除、改名前后对账用',
     {
       projectId: z.string().optional(),
     },
     async ({ projectId }) => {
       try {
         const pid = H.requirePid(projectId);
-        const code = String(readProject(pid).customJs || '');
         const files = H.modelsWithSize(pid).map((m) => {
           const abs = path.join(modelsDir(pid), m.file);
           const st = fs.statSync(abs);
-          const refs = code.split('\n').filter((l) => l.includes(m.file)).length;
+          const refs = H.codeRefCount(pid, m.file);
           const row = {
             file: m.file,
             size: m.size,
@@ -143,7 +140,7 @@ function register(server) {
     {
       projectId: z.string().optional(),
       file: z.string().describe('要拆的模型文件名，如 door.glb'),
-      node: z.string().optional().describe('只导出这个顶层节点：节点名按 studio_get_model 的 url 下载 glb 后，用 Python 或 Node.js 读 nodes[].name 得到（零依赖，不要引 three.js 等第三方库）；也可在编辑页「部件」面板查看；省略 = 全部拆开'),
+      node: z.string().optional().describe('只导出这个顶层节点：' + H.GLB_HINT.nodeName + '；也可在编辑页「部件」面板查看；省略 = 全部拆开'),
     },
     async ({ projectId, file, node }) => {
       try {
@@ -151,19 +148,18 @@ function register(server) {
         const name = path.basename(String(file || ''));
         if (!/\.glb$/i.test(name)) throw new Error('仅支持 .glb 文件: ' + name);
         const src = path.join(modelsDir(pid), name);
-        if (!fs.existsSync(src)) {
-          const have = H.modelsWithSize(pid).map((m) => m.file).join(', ') || '（无）';
-          throw new Error('模型不存在: ' + name + '（该项目现有: ' + have + '）');
-        }
+        if (!fs.existsSync(src)) throw H.modelMissingError(pid, name);
         const base = name.replace(/\.glb$/i, '');
-        const buf = fs.readFileSync(src);
+        const buf = await fs.promises.readFile(src);
         const dir = modelsDir(pid);
         ensureDir(dir);
-        const parts = node ? splitGlbOne(buf, base, String(node).trim()) : splitGlb(buf, base);
+        const parts = node
+          ? await runGlbTask('splitOne', buf, { base, node: String(node).trim() })
+          : await runGlbTask('split', buf, { base });
         const created = [];
         for (const p of parts) {
           const dest = path.join(dir, p.file);
-          fs.writeFileSync(dest, p.data);
+          await fs.promises.writeFile(dest, p.data);
           created.push({ file: p.file, node: p.node, size: p.data.length });
         }
         hub.notify(pid, { type: 'refresh', what: 'models' });
@@ -199,10 +195,7 @@ function register(server) {
         const name = path.basename(String(file || ''));
         if (!/\.glb$/i.test(name)) throw new Error('仅支持 .glb 文件: ' + name);
         const target = path.join(modelsDir(pid), name);
-        if (!fs.existsSync(target)) {
-          const have = H.modelsWithSize(pid).map((m) => m.file).join(', ') || '（无）';
-          throw new Error('模型不存在: ' + name + '（该项目现有: ' + have + '）');
-        }
+        if (!fs.existsSync(target)) throw H.modelMissingError(pid, name);
         const refs = H.codeRefLines(pid, name);
         const size = fs.statSync(target).size;
         fs.unlinkSync(target);
@@ -240,10 +233,7 @@ function register(server) {
         if (from === destName) throw new Error('新文件名与原文件名相同');
         const src = path.join(modelsDir(pid), from);
         const dest = path.join(modelsDir(pid), destName);
-        if (!fs.existsSync(src)) {
-          const have = H.modelsWithSize(pid).map((m) => m.file).join(', ') || '（无）';
-          throw new Error('模型不存在: ' + from + '（该项目现有: ' + have + '）');
-        }
+        if (!fs.existsSync(src)) throw H.modelMissingError(pid, from);
         if (fs.existsSync(dest)) throw new Error('目标文件已存在: ' + destName + '（先删掉它，或换一个名字）');
         const refs = H.codeRefLines(pid, from);
         fs.renameSync(src, dest);
@@ -287,9 +277,9 @@ function register(server) {
         let totalChanged = 0;
         for (const name of targets) {
           const p = path.join(modelsDir(pid), name);
-          const buf = fs.readFileSync(p);
+          const buf = await fs.promises.readFile(p);
           let r;
-          try { r = fixGlbMaterials(buf); }
+          try { r = await runGlbTask('fix', buf); }
           catch (e) { results.push({ file: name, ok: false, error: 'GLB 解析失败: ' + e.message }); continue; }
           const item = {
             file: name,
@@ -301,8 +291,8 @@ function register(server) {
           };
           if (r.changed > 0 && !dryRun) {
             /* 原地改写、不备份（幂等，可反复跑；源文件由用户自己保管） */
-            fs.writeFileSync(p, r.data);
-            item.bytesAfter = fs.statSync(p).size;
+            await fs.promises.writeFile(p, r.data);
+            item.bytesAfter = (await fs.promises.stat(p)).size;
             bumped.push(name);
           }
           totalChanged += r.changed;

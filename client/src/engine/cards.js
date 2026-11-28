@@ -311,11 +311,6 @@ function decorateNode(node, env) {
 }
 
 export const CardEngine = {
-  COLS,
-  TYPES,
-  COMPONENTS,
-  domainOf,
-
   /* type → Vue 组件名，纯查表：label 恒为只读、button 恒为按钮，无隐式改派 */
   componentOf(node) {
     return node ? (COMPONENTS[node.type] || '') : '';
@@ -457,42 +452,4 @@ export const CardEngine = {
   /* 值树：HA 每次推送只重跑这一层。HA 是原地改 entity 对象（引用不变），
    * 所以必须把值提成原始类型的浅拷贝，Vue 才能 diff 出来。 */
   decorate(node, env) { return decorateNode(node, env); },
-
-  /* 控件动作 → { domain, service, data }；data 已含 entity_id，可直接交给 HA.callService。
-   * 无 action / 绑不到实体 / 值不可用 → null。引擎不认识任何 HA 域。 */
-  actionOf(node, o) {
-    if (!node || node._disabled) return null;
-    const a = node.action;
-    if (!a) return null;
-    const eid = node._eid;
-    let domain, service;
-    if (typeof a === 'string' && a) {
-      const dot = a.indexOf('.');
-      if (dot > 0) { domain = a.slice(0, dot); service = a.slice(dot + 1); }
-      else { domain = node.domain || domainOf(eid); service = a; }
-    } else if (a && typeof a === 'object') {
-      domain = a.domain || node.domain || domainOf(eid);
-      if (a.service) service = a.service;
-      else if (a.on || a.off) service = node._on ? a.off : a.on;   // 按当前态选的服务
-      else return null;
-    } else return null;
-    if (!domain || !service) return null;
-
-    const data = Object.assign({}, node.data || {});
-    if (eid) data.entity_id = eid;
-
-    /* 只有数值/枚举/布尔类控件带值；switch 与 button 是一次性动作，不带值。
-     * 显式写了 param 则一律带值（逃生口，用来覆盖任意服务）。choice 与 select 同为枚举带值。 */
-    const carries = node.type === 'range' || node.type === 'select' || node.type === 'choice'
-      || node.type === 'bool' || !!node.param;
-    if (carries) {
-      const key = node.param || (a && a.param) || node.attr || 'value';
-      let v = o && o.value !== undefined ? o.value : node._value;
-      if (node.type === 'bool') v = (o && o.value !== undefined) ? toBool(o.value) : !toBool(node._value);
-      if (node.type === 'range') { const n = toNum(v); if (n === null) return null; v = n; }
-      if (v === null || v === undefined || v === '') return null;
-      data[key] = v;
-    }
-    return { domain, service, data };
-  },
 };

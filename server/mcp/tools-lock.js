@@ -1,6 +1,6 @@
 /* 配置锁域工具：lock_config / unlock_config / get_lock
  *
- * 锁是**纯前端状态**（只在编辑页内存里，见 client/src/store.js 的 applyLock）：
+ * 锁是**纯前端状态**（只在编辑页内存里，见 client/src/stores/index.js → ui.js 的 applyLock）：
  *   锁定后 → 编辑页左侧所有浮层（属性 / 字段 / 样式 / 部件 / 提示词 / 代码）
  *   里的输入控件变只读，用户只能看不能改；预览区、拖拽、渲染都照常可用。
  *   刷新 / 重开页面 = 自动解锁，不存在锁死解不开的情况。

@@ -54,7 +54,6 @@ export const useUiStore = defineStore('studio-ui', {
     isLocked: (s) => !!s.lock.locked,
     /* 锁是谁的：AI 还是人（提示文案用） */
     lockByText: (s) => (s.lock.by === 'mcp' ? 'AI' : '你'),
-    isEditing: (s) => s.view === 'editor',
   },
 
   actions: {
@@ -78,7 +77,6 @@ export const useUiStore = defineStore('studio-ui', {
       clearTimeout(toastTimer);
       toastTimer = setTimeout(() => { this.toast.show = false; }, err ? 5000 : 2600);
     },
-    hideToast() { clearTimeout(toastTimer); this.toast.show = false; },
 
     /* 重大提示：居中大横幅，自动消失，可点击关闭。
      * err=true 用于发布失败——错误需要用户去改设置，停留时间放长到 9 秒，配色转红。 */
@@ -96,7 +94,6 @@ export const useUiStore = defineStore('studio-ui', {
 
     setPreviewFile(file) { this.previewFile = file || ''; },
     setPreviewNode(node) { this.previewNode = node || ''; },
-    setPreviewStatus(st) { this.previewStatus = st; },
     clearPreview() { this.previewFile = ''; this.previewNode = ''; },
     /* 实体状态广播（mock-ha.on）的唯一写入口：只递增版本号，不复制实体表。 */
     bumpEntityVersion() { this.entityVersion++; },
@@ -108,9 +105,6 @@ export const useUiStore = defineStore('studio-ui', {
       if (t && t.closest && t.closest('.parts-ul li, #float-panel, #center')) return;
       this.clearPreview();
     },
-
-    /* MCP 横条：一次 $patch 同时改多个字段，devtools 里也是一条记录 */
-    setMcp(patch) { Object.assign(this.mcp, patch); },
 
     applyLock(st) {
       if (!st) { this.lock = { locked: false, by: '', at: 0, note: '' }; return; }

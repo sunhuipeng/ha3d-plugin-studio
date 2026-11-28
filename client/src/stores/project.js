@@ -15,6 +15,7 @@ import { normalize, normalizeEngineFields } from '../lib/normalize';
 import { syncHash } from '../lib/route-core';
 import { denyWhenLocked } from '../lib/guards';
 import { diffConfig } from '../config-diff';
+import { STYLE_META } from '../engine/project-config';
 import { newItemFromModel } from '../catalog';
 import { useUiStore } from './ui';
 import { useAssetsStore } from './assets';
@@ -38,10 +39,12 @@ async function downloadResponse(r, fallback) {
   const blob = await r.blob();
   const mm = /filename="?([^";]+)"?/.exec(r.headers.get('Content-Disposition') || '');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  const url = URL.createObjectURL(blob);
+  a.href = url;
   a.download = mm ? mm[1] : fallback;
   a.click();
-  URL.revokeObjectURL(a.href);
+  /* 同步 revoke 会让 Firefox / Safari 的下载拿不到 blob（0 字节）；延迟到本轮任务之后 */
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
   return a.download;
 }
 
@@ -130,8 +133,11 @@ export const useProjectStore = defineStore('studio-project', {
     },
     async openProject(id) {
       const ui = useUiStore();
+      let saving = true;
       try {
-        await this.saveNow();
+        /* 必须拿到保存结果：旧项目没落盘就切走会静默吞掉改动（saveNow 默认只 toast） */
+        await this.saveNow({ throwOnError: true });
+        saving = false;
         this.proj = normalize(await api('GET', `/api/projects/${id}`));
         this.engineStyles = null;
         this.engineFields = null;
@@ -147,7 +153,7 @@ export const useProjectStore = defineStore('studio-project', {
         if (this.proj.plugin.kind === 'catalog') useAssetsStore().loadCatalogTypes().catch(() => {});
         await ui.loadLock();   // 打开 / 刷新页面一律未锁
       } catch (e) {
-        ui.showToast('打开失败: ' + e.message, true);
+        ui.showToast((saving ? '保存当前项目失败，已取消打开: ' : '打开失败: ') + e.message, true);
         syncHash(null);
         ui.setView('home');
       }
@@ -212,7 +218,7 @@ export const useProjectStore = defineStore('studio-project', {
       if (!this.proj || !this.engineStyles) return;   // 没渲染过 → JSON 保持原样
       this.proj.styles = this.engineStyles.filter((s) => s && s.id).map((s) => {
         const out = { id: s.id, name: s.name || s.id };
-        ['icon', 'desc', 'z', 'labelOffset', 'refresh'].forEach((k) => {
+        STYLE_META.forEach((k) => {
           if (s[k] !== undefined) out[k] = s[k];
         });
         out.options = (s.options || []).filter((o) => o && typeof o === 'object' && o.key)

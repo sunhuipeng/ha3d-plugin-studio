@@ -9,6 +9,7 @@ import { CardEngine } from './cards.js';
 import { createMockHa, guessEntityId } from './mock-ha';
 import { clamp } from './math';
 import { parseAttrsYaml } from '../attrs-yaml';
+import { isWallType } from '../lib/constants';
 
 /* 设备类型 → 默认主实体域（预览时随便给一个能跑通的实体） */
 const TYPE_DOMAIN = {
@@ -19,10 +20,6 @@ const TYPE_DOMAIN = {
      这里只用于「按域造 mock 实体」的兜底 */
   door: 'binary_sensor', window: 'binary_sensor',
 };
-
-/* 贴墙设备（门/窗）：与设备同一 kind:'device'，只在数据位置与缺省规则上不同 */
-const WALL_TYPES = { door: 1, window: 1 };
-export const isWallType = (type) => !!WALL_TYPES[type];
 
 /* 门窗类里「哪个字段代表门/窗的开合状态」：按 key 语义猜，排除掉比例类字段
    （opening_ratio 名字里也有 open，必须先排除） */
@@ -405,7 +402,8 @@ export class PluginPreview {
     if (!entityId) throw new Error('缺少 entityId');
     if (!this.ha.has(entityId)) this.ha.define(entityId);
     const st = this.ha.setState(entityId, state, attributes);
-    this.engine.updateAll();
+    /* setState 必走 mock-ha.emit()，构造函数里的 ha.on 已统一触发 updateAll；
+     * 这里不再显式调用，避免每个实体变更执行两次带副作用的 update()。 */
     return { ...st };
   }
 

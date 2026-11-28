@@ -1,10 +1,8 @@
-/* 项目/页面域工具：
- *   list_projects / create_project / copy_project / where / single_window / open_project
+/* 项目/页面域工具（7 个）：
+ *   list_projects / create_project / copy_project / set_project_type / where / single_window / open_project
  * 新建与复制的实现在 lib/project-ops.js，与 REST 路由（routes/projects.js）共用一份。 */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 const { z } = require('zod');
 const { listProjectSummaries, readProject, writeProject, safeId } = require('../lib/config');
 const { createProject, copyProject } = require('../lib/project-ops');
@@ -12,34 +10,11 @@ const { resolveCatalogTypes } = require('../lib/catalog-types');
 const hub = require('../lib/ws-hub');
 const H = require('./helpers');
 
-/* 设备类插件可选 type：与 client/src/lib/constants.js 的 MODEL_TYPES 保持同一份口径
- * （门/窗/家具都是 kind:'device' 下的 type，不是独立 kind）。
- * 跨进程没法直接共享模块（服务端 CJS / 前端 ESM），用启动期比对兜底：
- * 从 constants.js 源码里抠出 DEVICE/WALL/FURN_TYPES 三个字面量拼成期望值，
- * 与本表不符就 warn —— 防止「两端各加一个类型」的静默漂移。 */
-const PLUGIN_TYPES = [
-  'light', 'switch', 'sensor', 'climate', 'water_heater', 'cover', 'fan',
-  'media_player', 'vacuum', 'camera', 'other', 'door', 'window', 'furniture',
-];
-
-(function assertPluginTypesSync() {
-  try {
-    const src = fs.readFileSync(path.join(__dirname, '../../client/src/lib/constants.js'), 'utf8');
-    const grab = (name) => {
-      const m = new RegExp('\\b' + name + '_TYPES\\s*=\\s*\\[([^\\]]*)\\]').exec(src);
-      return m ? m[1].split(',').map((s) => s.trim().replace(/^['"]|['"]$/g, '')).filter(Boolean) : null;
-    };
-    const dev = grab('DEVICE'), wall = grab('WALL'), furn = grab('FURN');
-    if (dev && wall && furn) {
-      const want = dev.concat(wall, furn);
-      const same = want.length === PLUGIN_TYPES.length && want.every((t, i) => t === PLUGIN_TYPES[i]);
-      if (!same) {
-        console.warn('[studio] PLUGIN_TYPES 与前端 MODEL_TYPES 已漂移：'
-          + `server=${PLUGIN_TYPES.join(',')} client=${want.join(',')}（改 type 枚举时必须两处同步）`);
-      }
-    }
-  } catch (e) { /* constants.js 不在（如镜像裁剪了源码）就跳过校验 */ }
-})();
+/* 设备类插件可选 type（门/窗/家具都是 kind:'device' 下的 type，不是独立 kind）。
+ * 唯一数据源是 shared/plugin-types.json：服务端 CJS 直接 require，前端 ESM 直接 import，
+ * 不再启动期正则抠前端源码（格式一变校验就静默失效）。 */
+const pluginTypes = require('../../shared/plugin-types.json');
+const PLUGIN_TYPES = [...pluginTypes.device, ...pluginTypes.wall, ...pluginTypes.furn];
 
 function register(server) {
   server.tool(

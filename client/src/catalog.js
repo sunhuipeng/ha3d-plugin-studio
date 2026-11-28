@@ -15,13 +15,13 @@ export const FALLBACK_CATALOG_TYPES = [
 /* home 侧条目 id 的字符集：字母/数字开头，字母/数字/_ . -，≤64（冒号是 home 的命名空间分隔符，禁用） */
 const ITEM_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 
-export function slugOf(file) {
+function slugOf(file) {
   const base = String(file || '').replace(/\.[^.]+$/, '').toLowerCase()
     .replace(/[^a-z0-9_.-]+/g, '_').replace(/^[^a-z0-9]+/, '').slice(0, 48);
   return base || 'item';
 }
 
-export function uniqueItemId(base, taken) {
+function uniqueItemId(base, taken) {
   let id = ITEM_ID_RE.test(base) ? base : slugOf(base);
   if (!taken.has(id)) return id;
   for (let i = 2; i < 1000; i++) if (!taken.has(id + '_' + i)) return id + '_' + i;

@@ -3,12 +3,13 @@
  *
  * 服务端存的就是一份静态 GLB 文件集合 + project.json 里的 catalog.items 清单。
  * 插件编辑页那套工具（write_code / sync_config / set_option / click…）对家具项目没有意义，
- * 家具编辑页的核心是「清单 + 每个 GLB 的属性」。这里补齐四类能力：
+ * 家具编辑页的核心是「清单 + 每个 GLB 的属性」。这里补齐 11 个工具（清单读写 / 模型与分类 / 预览点选 / 导出发布）：
  *   1. studio_list_catalog_items   列出当前页全部家具（纯列举：只返回 items 数组，每项含全量属性 + modelFile，无任何写副作用）
  *   2. studio_get_catalog_item     单件家具详情：全量属性 + 模型文件信息（含 model.url 下载地址；纯读，不下载）
  *   3. studio_set_catalog_item     全量属性覆盖：单件整条替换 或 整张清单替换（merge=true 才增量合并）
  *   4. studio_upload_catalog_model 上传本机 GLB（可多个）+ 同时写好右侧属性配置
- *   附：studio_get_catalog_types / studio_delete_catalog_items
+ *   附：studio_get_catalog_types / studio_delete_catalog_items / studio_select_catalog_item /
+ *       studio_get_catalog_selection / studio_refresh_catalog / studio_export_catalog / studio_publish_catalog
  *
  * GLB 边界（2026-11-12 定）：服务端不解析 GLB 的顶点 / 结构 / 包围盒 / 尺寸，也不返回这些明细。
  *   · 服务端只保留两类写操作：拆分（tools-models.js / split-glb.js）、修复材质（fixglb.js）；
@@ -25,7 +26,7 @@ const fs = require('fs');
 const path = require('path');
 const { z } = require('zod');
 const {
-  readProject, writeProject, modelsDir, ensureDir, listModels, safeFile,
+  readProject, writeProject, modelsDir, ensureDir, listModels, safeFile, safeRemove,
 } = require('../lib/config');
 const {
   itemDef, buildCatalogManifest, validateCatalog, checkItems, slugOf, uniqueId,
@@ -34,6 +35,8 @@ const { resolveCatalogTypes, fallbackTypes } = require('../lib/catalog-types');
 const { prepareCatalogExport, publishCatalog } = require('../lib/catalog-pkg');
 const hub = require('../lib/ws-hub');
 const H = require('./helpers');
+/* GLB 提示尾巴收敛（2-服.10）：家具域多处 tool 描述复用同一句零依赖提示 */
+const NO_THREE = H.GLB_HINT.noThree;
 
 /* 一条家具的全部属性（右侧面板逐项）：全部可选，具体校验在 handler 里做，
  * 这样 AI 把 "2.11" 写成字符串也能被 itemDef 归一，而不是被 zod 直接拒掉。 */
@@ -174,7 +177,7 @@ function register(server) {
     + '校验结果由写操作（set_catalog_item / upload_catalog_model）返回。'
     + '本工具是纯列举：不写任何文件、不下载模型。每项的 modelFile.url 是完整路径，拼上 MCP 服务器地址即可下载；'
     + '想解析模型内容就下载到本机，用 Python 或 Node.js 直接读（GLB = 12 字节头 + JSON chunk + BIN chunk，读 accessors 即可），'
-    + '零依赖即可，不要引入 three.js 等第三方库。'
+    + NO_THREE + '。'
     + '服务端不解析 GLB 内容（顶点/节点/尺寸/材质明细一律不返回）',
     {
       projectId: z.string().optional().describe('项目 id；省略时自动使用唯一已打开的项目'),
@@ -199,7 +202,7 @@ function register(server) {
     + '注意：item.model 只是纯文件名，别把 model.url 回填进 item.model（前端会按文件名拼地址，写成 URL 会 404）。'
     + '本工具是纯读：不写文件、不下载模型。服务端不解析 GLB 内容——想拿节点树/顶点/包围盒 w·d·h/材质贴图，'
     + '按 model.url 下载到本机，用 Python 或 Node.js 自己解析（读 12 字节头 + JSON chunk + BIN chunk 里的 accessors，'
-    + '零依赖即可，不要引入 three.js 等第三方库）；量出的尺寸用 studio_set_catalog_item 写回 w/d/h，'
+    + NO_THREE + '）；量出的尺寸用 studio_set_catalog_item 写回 w/d/h，'
     + '或让用户在编辑页点「按模型实测」（前端本地算）',
     {
       projectId: z.string().optional().describe('项目 id；省略时自动使用唯一已打开的项目'),
@@ -229,7 +232,7 @@ function register(server) {
 
         if (info.exists) {
           row.hint = `服务端不解析 GLB 内容：model.url 是完整路径（${info.url}），拼上 MCP 服务器地址下载到本机，`
-            + '用 Python 或 Node.js 自己读节点树/顶点/包围盒/材质明细（零依赖即可，不要引入 three.js 等第三方库）；'
+            + '用 Python 或 Node.js 自己读节点树/顶点/包围盒/材质明细（' + NO_THREE + '）；'
             + '量出的 w/d/h 可用 studio_set_catalog_item 写回';
         } else {
           row.warning = `模型文件「${it.model}」不在项目里：预览会加载失败，导出家具包也会被拦下`;
@@ -348,7 +351,7 @@ function register(server) {
     + '单文件用 filePath + item；多文件用 filePaths + items（按顺序一一对应）。'
     + 'item 里没给的属性自动补：名称取文件名、分类 other、颜色 #9aa7b8、w/d/h 默认 0.8×0.8×0.6。'
     + '**服务端不解析 GLB**：真实尺寸请先用 studio_get_model 拿到 url、拼上 MCP 服务器地址把 glb 下载到本机，'
-    + '再用 Python 或 Node.js 自己解析包围盒（宽 X / 深 Z / 高 Y，零依赖即可，不要引入 three.js 等第三方库），'
+    + '再用 Python 或 Node.js 自己解析包围盒（宽 X / 深 Z / 高 Y，' + NO_THREE + '），'
     + '量出来后经 item.w/d/h 传入；也可上传后用 studio_set_catalog_item 补写，'
     + '或让用户在编辑页点「按模型实测」（前端本地算）。'
     + 'model 一律强制为实际落盘的文件名。文件名会 ASCII 化（服务端只收 [A-Za-z0-9._-]）。'
@@ -593,25 +596,39 @@ function register(server) {
           });
         }
 
-        const deletedModels = [];
-        for (const m of modelPlan) {
-          if (!m.willDelete) continue;
-          fs.unlinkSync(path.join(modelsDir(pid), m.file));
-          deletedModels.push(m.file);
-        }
+        /* 先落清单、再删模型文件：反过来做会在 unlink 中途抛错时留下「清单引用已删模型」
+         * 的不一致态（家具包校验直接 error）。清单先落地后，最坏只剩无人引用的孤儿文件。 */
+        const toDelete = modelPlan.filter((m) => m.willDelete).map((m) => m.file);
         proj.catalog ||= {};
         proj.catalog.items = remaining;
-        const notified = saveAndNotify(pid, proj, deletedModels);
+        writeProject(pid, proj);
+
+        const deletedModels = [];
+        const degradedModels = [];
+        const deleteFailures = [];
+        for (const file of toDelete) {
+          const res = safeRemove(path.join(modelsDir(pid), file));
+          if (!res.ok) { deleteFailures.push({ file, error: res.error }); continue; }
+          deletedModels.push(file);
+          if (res.degraded) degradedModels.push(file);
+        }
+        const notified = hub.notify(pid, {
+          type: 'refresh', what: 'catalog', files: deletedModels, bump: !!deletedModels.length,
+        });
         return H.text({
           ok: true, projectId: pid,
           removed, missing, deletedModels,
+          ...(degradedModels.length ? { degradedModels } : {}),
+          ...(deleteFailures.length ? { deleteFailures } : {}),
           keptModels: modelPlan.filter((m) => !m.willDelete),
           count: remaining.length,
           items: remaining.map((it) => itemOut(pid, it)),
           notified,
-          hint: deletedModels.length
-            ? '条目、模型文件与 project.json 清单已同步更新，编辑页会自动刷新'
-            : '条目已从清单移除；模型文件按计划保留（见 keptModels）',
+          hint: deleteFailures.length
+            ? `条目已从清单移除，但有 ${deleteFailures.length} 个模型文件没删掉（见 deleteFailures）；清单已不再引用它们，可稍后手动清理`
+            : deletedModels.length
+              ? '条目、模型文件与 project.json 清单已同步更新，编辑页会自动刷新'
+              : '条目已从清单移除；模型文件按计划保留（见 keptModels）',
         });
       } catch (e) { return H.fail(e.message); }
     },

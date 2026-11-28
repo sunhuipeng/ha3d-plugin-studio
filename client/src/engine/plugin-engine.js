@@ -161,6 +161,28 @@ export function createPluginEngine(deps) {
     return glowCache;
   }
 
+  /* 背景平面贴图按 canvas 复用（4-模.22）：ctx.plane(cv) 每次调用都会拿到同一张
+   * 2048² 大图，之前每次 new CanvasTexture 会在多背景样式 / 反复 respawn 时堆多份 GPU 纹理。
+   * refs 归零才 dispose；存活期间登记进 sharedResources()，宿主 clearModel 不释放它们。 */
+  const planeTexCache = new Map();        // canvas → { tex, refs }（refs 归零即删键，可迭代）
+  function acquirePlaneTexture(src) {
+    if (src && src.isTexture) return { tex: src, rec: null };
+    if (!src || typeof src !== 'object') return { tex: new THREE.CanvasTexture(src), rec: null };
+    let rec = planeTexCache.get(src);
+    if (!rec) {
+      rec = { tex: new THREE.CanvasTexture(src), refs: 0, canvas: src };
+      planeTexCache.set(src, rec);
+    }
+    rec.refs++;
+    return { tex: rec.tex, rec };
+  }
+  function releasePlaneTexture(rec) {
+    if (!rec) return;
+    if (--rec.refs > 0) return;
+    if (planeTexCache.get(rec.canvas) === rec) planeTexCache.delete(rec.canvas);
+    try { rec.tex.dispose(); } catch (e) { /* ignore */ }
+  }
+
   /* 灯具发光参数（与 ha-3d-home engine/plugins.js 的 LAMP_GLOW 对齐，只取 studio 用到的项） */
   /* spriteFade=0：有 emitter 的灯型关掉球形 Sprite 光晕（billboard 仰视时会绕到灯板背后、
    * 像光穿透背板）；贴面光自带柔和淡出，环境照明交给点光源/聚光。无 emitter 旧插件不受影响。 */
@@ -857,8 +879,11 @@ export function createPluginEngine(deps) {
       const needHalf = Math.max(Math.abs(offX) + W / 2, Math.abs(offZ) + D / 2) + 4;
       const planeM = Math.max(120, needHalf * 2);
 
+      const ownedPlaneTex = new Set();   // 本次 spawn 创建的共享平面贴图，dispose 时统一退引用
       const plane = (src, sizeM, hole) => {
-        const tex = (src && src.isTexture) ? src : new T.CanvasTexture(src);
+        const acq = acquirePlaneTexture(src);
+        const tex = acq.tex;
+        if (acq.rec) ownedPlaneTex.add(acq.rec);
         /* 与 home 的 mkPlane 完全同口径：各向异性上限 4、受光 Lambert 材质。
          * 之前这里用的是 MeshBasic + anisotropy 8，虽然"不会被灯光洗白"，
          * 但大屏上的地面是吃光的（Lambert），两边色差就出在这里 */
@@ -911,8 +936,16 @@ export function createPluginEngine(deps) {
         plane,
         planeSize: planeM,   // 默认平面边长（米）：画布 ↔ 米 的换算用得上
       }, makeFieldApi(ha, dataObj));   // 背景 apply(ctx) 里也能 ctx.fieldState('weather')
-      const ret = (typeof style.apply === 'function' ? style.apply(bgCtx) : null) || {};
-      if (!ret.group) throw new Error('背景 apply 没有返回 { group }，引擎将清空背景');
+      let ret;
+      try {
+        ret = (typeof style.apply === 'function' ? style.apply(bgCtx) : null) || {};
+        if (!ret.group) throw new Error('背景 apply 没有返回 { group }，引擎将清空背景');
+      } catch (e) {
+        /* apply 失败时本次 spawn 不会回调 dispose，创建的平面贴图必须在这里退引用 */
+        ownedPlaneTex.forEach(releasePlaneTexture);
+        ownedPlaneTex.clear();
+        throw e;
+      }
 
       /* 兜底（同 home）：样式完全没声明 houseY 参数、但 apply 返回了它时，
        * 回填 ctx/house/safe 的高度数值，保证 update/onData 与占位盒抬升读到同一个值。
@@ -974,7 +1007,10 @@ export function createPluginEngine(deps) {
         _dataObj: dataObj,
         _dataSnap: null,
         _dataErrs: 0,
-        dispose: () => {},
+        dispose: () => {
+          ownedPlaneTex.forEach(releasePlaneTexture);
+          ownedPlaneTex.clear();
+        },
       };
     },
 
@@ -1013,6 +1049,8 @@ export function createPluginEngine(deps) {
       catch (e) { rec.dead = true; throw e; }
       /* 异步 model3d（await glb）期间可能已经 reset() 换代，过期实例不能塞回新场景 */
       if (rec.dead) {
+        /* 过期背景实例不会进 instances，clearInstances 调不到它的 dispose —— 这里主动退引用 */
+        if (it && typeof it.dispose === 'function') { try { it.dispose(); } catch (e) { /* ignore */ } }
         return { group: new THREE.Group(), update: null, dispose: () => {}, stale: true };
       }
       if (!it) { rec.dead = true; throw new Error('model3d 没有返回对象'); }
@@ -1132,6 +1170,7 @@ export function createPluginEngine(deps) {
       const textures = [];
       if (glowCache) textures.push(glowCache);
       if (emitterCache) textures.push(emitterCache);
+      planeTexCache.forEach((r) => { if (r.refs > 0) textures.push(r.tex); });
       return { scenes, textures };
     },
 

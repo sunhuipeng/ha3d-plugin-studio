@@ -4,6 +4,7 @@
    正文存在 proj.aiPrompt，MCP 的 studio_get_project 会带出去。 */
 import { computed, ref } from 'vue';
 import { useStudio } from '../../stores';
+import { copyText } from '../../lib/clipboard';
 const { S, scheduleSave, toast, project, ui, assets } = useStudio();
 import { fieldTypeLabel, normalizeEnumValues, normalizeFieldType } from '../../field-schema';
 
@@ -23,15 +24,13 @@ const models = computed(() => assets.models || []);
 const open = ref({ attr: true, field: true, style: true, part: true });
 const toggle = (k) => { open.value[k] = !open.value[k]; };
 
+/* 复制统一走 lib/clipboard（2-组.3）：含 http 非安全上下文的 execCommand 兜底，
+ * 不再裸用 navigator.clipboard（局域网 http 打开时会直接抛错）。 */
 async function copy(text, what) {
   const t = String(text == null ? '' : text);
   if (!t) return;
-  try {
-    await navigator.clipboard.writeText(t);
-    toast('已复制 ' + (what ? what + '：' : '') + t);
-  } catch (e) {
-    toast('复制失败：' + e.message, true);
-  }
+  if (await copyText(t)) toast('已复制 ' + (what ? what + '：' : '') + t);
+  else toast('复制失败：浏览器未允许写入剪贴板', true);
 }
 
 /* 参数默认值：select 显示「值（选项名）」，其它直接显示值 */

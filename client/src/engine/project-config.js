@@ -15,8 +15,9 @@
 
 const shortId = (id) => String(id == null ? '' : id).split(':').pop();
 
-/* 样式上「用户可编辑、随存档恢复」的元信息（name 单独处理：缺省回落 id） */
-const STYLE_META = ['icon', 'desc', 'z', 'labelOffset', 'refresh'];
+/* 样式上「用户可编辑、随存档恢复」的元信息（name 单独处理：缺省回落 id）。
+ * 导出给 stores/project.js 的保存序列化复用（2-模.5），避免同一份清单两处手抄。 */
+export const STYLE_META = ['icon', 'desc', 'z', 'labelOffset', 'refresh'];
 
 /** 纯数据版样式条目：代码里没有同 id 的样式（面板新建 / AI 清单新增）直接用它 */
 function savedStyleData(s) {
@@ -31,7 +32,9 @@ function savedStyleData(s) {
 function restoreStyle(codeStyle, saved, def, firstCodeStyle) {
   let out;
   if (codeStyle) {
-    out = codeStyle;   // 函数属性（apply / model3d / plan2d 等）由代码提供
+    /* 浅拷贝代码条目当函数载体（apply / model3d / plan2d 等由代码提供）：
+     * 配置合并只改这份副本，不就地改写 def.styles 里的代码定义，避免复用时串味。 */
+    out = Object.assign({}, codeStyle);
     STYLE_META.forEach((k) => {
       if (saved[k] !== undefined) out[k] = saved[k]; else delete out[k];
     });
@@ -72,10 +75,25 @@ export function applyProjectConfig(def, cfg) {
   const codeStyles = (Array.isArray(def.styles) ? def.styles : []).filter((s) => s && s.id);
   const savedStyles = (Array.isArray(c.styles) ? c.styles : []).filter((s) => s && s.id);
   if (savedStyles.length) {
-    const codeById = {};
-    codeStyles.forEach((s) => { codeById[shortId(s.id)] = s; });
+    /* 先用完整 id 精确匹配；旧插件若把 id 写成 '<插件id>:<样式id>'，
+     * 再按短 id 兜底。短 id 撞键（a:single / b:single）时坚决不匹配，
+     * 防止把别的插件样式函数串到当前样式上。 */
+    const codeById = new Map(codeStyles.map((s) => [String(s.id), s]));
+    const codeByShort = new Map();
+    const ambiguousShort = new Set();
+    codeStyles.forEach((s) => {
+      const k = shortId(s.id);
+      if (!codeByShort.has(k)) codeByShort.set(k, s);
+      else if (codeByShort.get(k) !== s) ambiguousShort.add(k);
+    });
+    const codeStyleFor = (id) => {
+      const full = String(id == null ? '' : id);
+      if (codeById.has(full)) return codeById.get(full);
+      const k = shortId(full);
+      return ambiguousShort.has(k) ? null : (codeByShort.get(k) || null);
+    };
     def.styles = savedStyles.map((s) => (
-      restoreStyle(codeById[shortId(s.id)] || null, s, def, codeStyles[0] || null)
+      restoreStyle(codeStyleFor(s.id), s, def, codeStyles[0] || null)
     ));
   }
 

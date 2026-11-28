@@ -5,6 +5,7 @@
  * 服务端还可能发：
  *   { type:'refresh', what:'models' }                                → 局部刷新模型列表
  *   { type:'refresh', what:'catalog' }                               → MCP 改了家具清单：重拉配置覆盖内存 + 重载预览
+ *   { type:'refresh', what:'config' }                                → MCP 改了 styles/fields：重拉配置覆盖内存 + 重渲
  *   { type:'refresh', what:'projects' }                              → MCP 新建 / 复制了项目：重拉项目列表
  *   { type:'mcp', event:'connected'|'activity'|'disconnected', tool? } → 顶部横条提示
  */
@@ -339,6 +340,36 @@ async function refreshCatalogFromServer(msg = {}) {
   };
 }
 
+/* 服务端已把 styles / fields 写进 project.json（3-服.3：落盘归服务端），
+ * 其它页面收到 what:'config' 广播后重拉配置贴回内存并重渲。
+ * 本页刚被 hub.call 的 sync_config 处理过时跳过，避免同一轮配置连渲两次。 */
+let lastConfigSyncAt = 0;
+function applyIncomingConfig(fresh, hasStyles, hasFields) {
+  if (typeof fresh.customJs === 'string') S.proj.customJs = fresh.customJs;
+  if (hasStyles !== false && Array.isArray(fresh.styles)) S.proj.styles = cloneList(fresh.styles);
+  if (hasFields !== false && Array.isArray(fresh.fields)) S.proj.fields = cloneList(fresh.fields);
+  if (S.styleId && !(S.proj.styles || []).some((s) => s && s.id === S.styleId)) {
+    S.styleId = ((S.proj.styles || [])[0] || {}).id || '';
+  }
+}
+
+async function refreshConfigFromServer(msg = {}) {
+  const pid = (S.proj && S.proj.id) || '';
+  if (!pid) return { ok: false, projectId: '', error: '当前没有打开的项目' };
+  if (msg.projectId && msg.projectId !== pid) return { ok: false, projectId: pid, skipped: true };
+  if (Date.now() - lastConfigSyncAt < 3000) return { ok: true, projectId: pid, skipped: true };
+  let fresh;
+  try { fresh = await api('GET', `/api/projects/${pid}`); }
+  catch (e) { return { ok: false, projectId: pid, error: e.message || String(e) }; }
+  if (!fresh) return { ok: false, projectId: pid, error: '项目读取异常' };
+  cancelPendingSave();
+  applyIncomingConfig(fresh);
+  const stage = await ensurePreviewStage();
+  await waitPreviewIdle(stage);
+  const st = await stage.refresh({ skipSave: true });
+  return { ok: !st || st.ok !== false, projectId: pid, pulled: true };
+}
+
 const handlers = {
   /* 家具页：从服务器重拉清单覆盖内存（与 what:'catalog' 广播共用上面的实现） */
   catalog_refresh: async () => refreshCatalogFromServer({}),
@@ -388,14 +419,11 @@ const handlers = {
     return info;
   },
 
-  /* 运行期配置双写：styles / fields 直接按 MCP 传参覆盖（前端内存 + 服务端 JSON）。
-   *
-   *   ① S.proj.styles / fields ← 参数清单（整表替换，参数也整条替换）
-   *   ② stage.refresh() 让引擎按新配置重建 → 样式/字段 tab、胶囊、画面一起换新
-   *   ③ PUT 整个 S.proj 落盘（渲染成败都落盘：配置是主目标，渲染失败只进 warn）
-   *
-   * ⚠ saveNow 会把整个 S.proj PUT 回去，所以落盘前必须先把磁盘上的 customJs 取回来：
-   *   若 AI 刚 write_code 但 run_code 失败（页面没开），内存里还是旧代码，直接保存会把新代码冲掉。 */
+  /* 运行期配置同步（3-服.3：落盘已归服务端）：
+   *   服务端 writeProject → hub.call 到这里 → 前端贴内存 + 重渲，只返回渲染/一致性信息，不再 PUT。
+   * 这样前端离线时写入照样成功，下次打开编辑页自动拿到新配置。
+   * skipSave：refresh 内部默认会先保存一次，那一步会用「旧引擎镜像」覆盖刚写进内存的
+   * 新配置，必须跳过。 */
   sync_config: async (args = {}) => {
     const a = args || {};
     if (!S.proj) throw new Error('当前没有打开的项目');
@@ -405,35 +433,30 @@ const handlers = {
     const stage = await ensurePreviewStage();
     await waitPreviewIdle(stage);
 
-    let fresh;
-    try { fresh = await api('GET', `/api/projects/${S.proj.id}`); }
-    catch (e) { throw new Error('读不到项目，未落盘（避免用旧代码覆盖磁盘）: ' + e.message); }
-    if (!fresh || typeof fresh.customJs !== 'string') throw new Error('项目读取异常，未落盘');
-    S.proj.customJs = fresh.customJs;
-
-    /* 配置这一半：清单即事实源，整表替换 */
-    if (hasStyles) S.proj.styles = cloneList(a.styles);
-    if (hasFields) S.proj.fields = cloneList(a.fields);
-    if (hasStyles && S.styleId && !S.proj.styles.some((s) => s && s.id === S.styleId)) {
-      S.styleId = (S.proj.styles[0] && S.proj.styles[0].id) || '';
+    /* 取回刚落盘的整份配置（含 disk 归一化后的清单 + 最新 customJs）；
+     * 万一读不到就用 MCP 参数兜底贴内存，绝不回写磁盘。 */
+    let fresh = null;
+    try { fresh = await api('GET', `/api/projects/${S.proj.id}`); } catch (e) { /* 已落盘，读不到也能重渲 */ }
+    if (fresh) {
+      applyIncomingConfig(fresh, hasStyles, hasFields);
+    } else {
+      if (hasStyles) S.proj.styles = cloneList(a.styles);
+      if (hasFields) S.proj.fields = cloneList(a.fields);
+      if (S.styleId && !(S.proj.styles || []).some((s) => s && s.id === S.styleId)) {
+        S.styleId = ((S.proj.styles || [])[0] || {}).id || '';
+      }
     }
+    lastConfigSyncAt = Date.now();
+    cancelPendingSave();
 
-    /* 渲染这一半：重新执行代码并按新配置重建 → tab / 胶囊 / 引擎一起换新。
-     * skipSave：refresh 内部默认会先保存一次，那一步会用「旧引擎镜像」覆盖刚写进内存的
-     * 新配置，必须跳过，改由本方法最后落盘 */
     const warn = [];
     const renderInfo = await stage.refresh({ skipSave: true });
     const renderOk = !!(renderInfo && renderInfo.ok !== false);
     if (!renderOk) {
-      warn.push('配置已保存，但页面没能按新配置重渲染：'
+      warn.push('配置已落盘，但页面没能按新配置重渲染：'
         + ((renderInfo && renderInfo.error) || '未知原因')
         + '。修好代码后重渲即生效');
     }
-
-    /* 落盘：直接写这份清单，不走 saveNow 的「引擎镜像 → JSON」回推，
-     * 否则渲染失败时会把刚写进内存的配置又覆盖回旧值 */
-    await api('PUT', `/api/projects/${S.proj.id}`, { project: S.proj });
-    S.saveState = '已保存 ✓';
 
     return {
       projectId: S.proj.id,
@@ -756,6 +779,11 @@ async function onMessage(ev) {
   if (msg.type === 'refresh') {
     if (msg.what === 'catalog') {
       await refreshCatalogFromServer(msg);
+      return;
+    }
+    if (msg.what === 'config') {
+      /* MCP 在服务端写好了 project.json：其它页面重拉配置贴回内存，不用自己回写 */
+      await refreshConfigFromServer(msg);
       return;
     }
     if (msg.what === 'projects') {

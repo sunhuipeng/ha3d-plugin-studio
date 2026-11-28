@@ -31,7 +31,8 @@
  *   9.  studio_get_model      返回 glb 的完整 url 路径 + 文件基本信息（AI 拼 MCP 服务器地址自行下载）
  *   10. studio_list_models    列出当前项目的模型（大小/更新时间/代码引用条数/URL，不解析内容）
  *   11. studio_split_model    按顶层节点把 glb 拆成多个独立部件
- *   12. studio_delete_model   删除插件项目的模型文件（附代码引用告警；家具包请用 28）
+ *   12. studio_delete_model   删除插件项目的模型文件（附代码引用告警；家具包请用 27）
+ *   12b. studio_delete_models 批量删除插件项目的模型文件（家具包请用 27）
  *   13. studio_rename_model   重命名模型文件（附代码引用告警）
  *   14. studio_fix_model_materials 修复 GLB 材质发黑（metallic 偏高 / sRGB 未转 / 压暗扩展）
  *   15. studio_get_runtime    运行期体检：渲染状态 + 当前样式/参数/实体 + 控制台报错
@@ -52,6 +53,11 @@
  *   25. studio_upload_catalog_model 上传 GLB（可多个）+ 右侧属性配置
  *   26. studio_get_catalog_types    读取现有家具类型（分类下拉全量 + 当前包各分类使用统计）
  *   27. studio_delete_catalog_items 删家具：按 itemIds 移除条目 + 默认连模型删 + 同步 catalog.items（删单件也用它）
+ *   28. studio_select_catalog_item 点选清单条目：前端切换当前预览家具，返回实测包围盒 / 相机状态
+ *   29. studio_get_catalog_selection 读当前预览条目（纯前端 UI 状态，不落盘）
+ *   30. studio_refresh_catalog 触发前端重扫 models 目录重建清单
+ *   31. studio_export_catalog 导出家具包（zipBase64，不落盘、不改版本号）
+ *   32. studio_publish_catalog 发布家具包到 ha-3d-home
  *
  * GLB 处理边界：服务端仅 split / fix materials 两类写操作解析 GLB；其余一律只做
  *   文件级操作 + 返回完整 url 路径（不含主机端口，AI 拼 MCP 服务器地址自行下载），

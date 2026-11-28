@@ -1,6 +1,10 @@
 /* 静态枚举与纯判定：不依赖 Vue / Pinia，供 stores、引擎和面板共用。
  * 从原 store.js 顶部搬出，保持导出名与取值一字不变。 */
 
+/* 设备类型枚举与服务端共用同一份 JSON（shared/plugin-types.json），
+ * 改 type 只需改一处，两端构建时自动带上。 */
+import pluginTypes from '../../../shared/plugin-types.json' with { type: 'json' };
+
 /* 设备类插件（kind:'device'）可选的 type：
  *   DEVICE_TYPES —— HA 实体域（灯/开关/空调…）
  *   WALL_TYPES   —— 贴墙设备：门 / 窗。它们**没有独立的 kind**，就是 type 不同的设备类，
@@ -9,9 +13,9 @@
  *                   实例存 home 的 floors.devices，缺省无 3D 标签 / 不可点击 / 贴地。
  *                   家具分类由插件级 `ftype` 声明（取值 = home 的 assets/catalog.json types，
  *                   枚举运行时由 GET /api/catalog-types 下发，见 stores/assets.js）。 */
-export const DEVICE_TYPES = ['light', 'switch', 'sensor', 'climate', 'water_heater', 'cover', 'fan', 'media_player', 'vacuum', 'camera', 'other'];
-export const WALL_TYPES = ['door', 'window'];
-export const FURN_TYPES = ['furniture'];
+const DEVICE_TYPES = pluginTypes.device;
+const WALL_TYPES = pluginTypes.wall;
+const FURN_TYPES = pluginTypes.furn;
 export const MODEL_TYPES = DEVICE_TYPES.concat(WALL_TYPES, FURN_TYPES);
 export const isWallType = (t) => t === 'door' || t === 'window';
 export const isFurnType = (t) => t === 'furniture';

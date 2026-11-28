@@ -75,22 +75,8 @@ function transformNormal(nm, v) {
   return [out[0] / l, out[1] / l, out[2] / l];
 }
 
-/* ---- GLB 解析 ---- */
-function parseGlb(buf) {
-  if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) throw new Error('不是 GLB 文件');
-  if (buf.readUInt32LE(4) !== 2) throw new Error('仅支持 glTF 2.0');
-  let off = 12, json = null, bin = null;
-  while (off + 8 <= buf.length) {
-    const len = buf.readUInt32LE(off);
-    const type = buf.readUInt32LE(off + 4);
-    const data = buf.slice(off + 8, off + 8 + len);
-    if (type === 0x4e4f534a) json = JSON.parse(data.toString('utf8'));
-    else if (type === 0x004e4942) bin = data;
-    off += 8 + len;
-  }
-  if (!json) throw new Error('GLB 缺少 JSON chunk');
-  return { json, bin: bin || Buffer.alloc(0) };
-}
+/* ---- GLB 解析 ---- 与 fixglb 共用 glb-common 的解析器，避免两份分叉（2-服.1） */
+const { parseGlb } = require('./glb-common');
 
 function readAccessor(json, bin, accIdx) {
   const acc = json.accessors[accIdx];
@@ -243,7 +229,7 @@ function makeBaker(json, bin) {
           nrm = new Array(pos.length);   // 无法线兜底：全朝上
           for (let k = 0; k < pos.length / 3; k++) { nrm[k * 3] = 0; nrm[k * 3 + 1] = 1; nrm[k * 3 + 2] = 0; }
         }
-        out.push({ node: i, primIndex: out.length, pos, nrm, idx, material: prim.material || 0 });
+        out.push({ node: i, pos, nrm, idx, material: prim.material || 0 });
       }
     }
     for (const c of n.children || []) collect(c, out);

@@ -2,21 +2,24 @@
 /* 域 5：生成 / 导出 / 发布 —— 插件包与家具包（kind: catalog）是两套产物，各走各的端点。
  * 同 ha-3d-home 的拆域口径（对应 home 的 install.js 位置）：本文件自带 Router，index.js 挂载。 */
 const express = require('express');
-const { safeId, readProject, listModels } = require('../lib/config');
+const { projectIdGuard, readProject, listModels } = require('../lib/config');
 const { buildAll, validate } = require('../lib/generator');
 const { prepareExportZip, buildProjectZip, publishProject } = require('../lib/plugin-pkg');
 const { prepareCatalogExport, publishCatalog: publishCatalogPkg } = require('../lib/catalog-pkg');
 
+/* 打包/发布错误的统一分派（2-服.4）：NOT_FOUND→404、INVALID→400+warnings、其余按端点给 500（导出）或 502（发布）。
+ * 四处 handler 原本逐字重复这段 if 链，收敛到一处避免改口径时漏改。 */
+function sendPackageError(res, e, remoteStatus = 500) {
+  if (e.code === 'NOT_FOUND') return res.status(404).json({ error: 'project not found' });
+  if (e.code === 'INVALID') return res.status(400).json({ error: e.message, warnings: e.warnings });
+  return res.status(remoteStatus).json({ error: e.message });
+}
+
 module.exports = function publishRoutes() {
   const r = express.Router();
 
-  /* :id 统一守卫（与 projects.js / models.js 同口径）：readProject / 打包 / 发布全部拼接 id */
-  r.param('id', (req, res, next, id) => {
-    const sid = safeId(id);
-    if (!sid) return res.status(400).json({ error: 'project id invalid' });
-    req.params.id = sid;
-    next();
-  });
+  /* :id 统一守卫（config.projectIdGuard，与 projects.js / models.js 同口径） */
+  r.param('id', projectIdGuard);
 
   /* 生成结果预览（不落盘）：返回构建产物 + 校验 warnings */
   r.get('/projects/:id/build', (req, res) => {
@@ -32,11 +35,7 @@ module.exports = function publishRoutes() {
   r.get('/projects/:id/export', async (req, res) => {
     let out;
     try { out = await prepareExportZip(req.params.id); }
-    catch (e) {
-      if (e.code === 'NOT_FOUND') return res.status(404).json({ error: 'project not found' });
-      if (e.code === 'INVALID') return res.status(400).json({ error: e.message, warnings: e.warnings });
-      return res.status(500).json({ error: e.message });
-    }
+    catch (e) { return sendPackageError(res, e); }
     const { proj, built, buf } = out;
     res.setHeader('Content-Type', 'application/zip');
     res.setHeader('Content-Disposition', `attachment; filename="${proj.id}-v${built.manifest.version}.zip"`);
@@ -48,12 +47,10 @@ module.exports = function publishRoutes() {
   r.get('/projects/:id/export-project', async (req, res) => {
     let buf;
     try { buf = await buildProjectZip(req.params.id); }
-    catch (e) {
-      if (e.code === 'NOT_FOUND') return res.status(404).json({ error: 'project not found' });
-      return res.status(500).json({ error: e.message });
-    }
+    catch (e) { return sendPackageError(res, e); }
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeId(req.params.id)}-project.zip"`);
+    /* :id 已过 param 守卫（safeId），直接用 req.params.id（2-服.11） */
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id}-project.zip"`);
     res.send(buf);
   });
 
@@ -76,11 +73,7 @@ module.exports = function publishRoutes() {
     try {
       const { manifest, copied, remote } = await publishProject(pid, !!req.body.bump);
       res.json({ ok: true, host: remote.host, pluginId: manifest.id, manifest, copied });
-    } catch (e) {
-      if (e.code === 'NOT_FOUND') return res.status(404).json({ error: 'project not found' });
-      if (e.code === 'INVALID') return res.status(400).json({ error: e.message, warnings: e.warnings });
-      res.status(502).json({ error: e.message });
-    }
+    } catch (e) { return sendPackageError(res, e, 502); }
   });
 
   /* ---- 家具包（kind: catalog）：导出 / 发布 ----
@@ -89,13 +82,10 @@ module.exports = function publishRoutes() {
   r.get('/projects/:id/export-catalog', async (req, res) => {
     let out;
     try { out = await prepareCatalogExport(req.params.id, {}); }
-    catch (e) {
-      if (e.code === 'NOT_FOUND') return res.status(404).json({ error: 'project not found' });
-      if (e.code === 'INVALID') return res.status(400).json({ error: e.message, warnings: e.warnings });
-      return res.status(500).json({ error: e.message });
-    }
+    catch (e) { return sendPackageError(res, e); }
     res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${safeId(req.params.id) || 'catalog'}-v${out.manifest.version}.zip"`);
+    /* :id 已过 param 守卫，直接用 req.params.id（2-服.11） */
+    res.setHeader('Content-Disposition', `attachment; filename="${req.params.id || 'catalog'}-v${out.manifest.version}.zip"`);
     res.send(out.buf);
   });
 
@@ -104,11 +94,7 @@ module.exports = function publishRoutes() {
     try {
       const { manifest, copied, remote } = await publishCatalogPkg(pid, !!(req.body && req.body.bump));
       res.json({ ok: true, host: remote.host, manifest, copied, count: manifest.items.length });
-    } catch (e) {
-      if (e.code === 'NOT_FOUND') return res.status(404).json({ error: 'project not found' });
-      if (e.code === 'INVALID') return res.status(400).json({ error: e.message, warnings: e.warnings });
-      res.status(502).json({ error: e.message });
-    }
+    } catch (e) { return sendPackageError(res, e, 502); }
   });
 
   return r;

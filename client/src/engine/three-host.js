@@ -11,6 +11,7 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { clamp } from './math';
 import { applyLegacyRenderer } from './three-legacy';
+import { collectResources, disposeObject3D } from './dispose';
 
 const D2R = Math.PI / 180;
 
@@ -275,18 +276,13 @@ export class ThreeHost {
     let res = null;
     try { res = this._protoProvider && this._protoProvider(); } catch (e) { res = null; }
     if (!res) return shared;
-    (res.scenes || []).forEach((s) => {
-      if (!s || typeof s.traverse !== 'function') return;
-      s.traverse((o) => {
-        if (o.geometry) shared.add(o.geometry);
-        (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => {
-          if (!m) return;
-          shared.add(m);
-          for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap']) if (m[k]) shared.add(m[k]);
-        });
-      });
-    });
+    (res.scenes || []).forEach((s) => { if (s) collectResources(s, shared); });
     (res.textures || []).forEach((t) => { if (t) shared.add(t); });
+    /* 场景级 environment/background 贴图同样跨模型共享，清模型时不能跟着 dispose */
+    if (this.scene) {
+      if (this.scene.environment) shared.add(this.scene.environment);
+      if (this.scene.background && this.scene.background.isTexture) shared.add(this.scene.background);
+    }
     return shared;
   }
 
@@ -309,21 +305,7 @@ export class ThreeHost {
   }
 
   _disposeObject(root, shared) {
-    shared = shared || new Set();
-    root.traverse((o) => {
-      if (o.geometry && !shared.has(o.geometry)) { try { o.geometry.dispose(); } catch (e) { /* ignore */ } }
-      const m = o.material;
-      if (m) {
-        const list = Array.isArray(m) ? m : [m];
-        list.forEach((mm) => {
-          if (!mm || shared.has(mm)) return;
-          for (const k of ['map', 'emissiveMap', 'alphaMap', 'normalMap']) {
-            if (mm[k] && !shared.has(mm[k])) { try { mm[k].dispose(); } catch (e) { /* ignore */ } }
-          }
-          try { mm.dispose(); } catch (e) { /* ignore */ }
-        });
-      }
-    });
+    disposeObject3D(root, shared);
   }
 
   /** 模型包围盒（世界坐标）；空模型返回 null */

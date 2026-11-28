@@ -167,13 +167,8 @@ function register(server) {
         return H.text({
           projectId: pid,
           name: proj.name,
-          plugin: {
-            id: proj.plugin?.id || '',
-            name: proj.plugin?.name || '',
-            kind: proj.plugin?.kind || 'device',
-            type: proj.plugin?.type || '',
-            version: proj.plugin?.version || '',
-          },
+          /* 与 get_project 共用 settingsOut 投影（2-服.12）：补齐 description/entityId，消除口径漂移 */
+          plugin: H.settingsOut(proj),
           styleId: (proj.styles?.[0] || {}).id || '',
           styles: (proj.styles || []).map((s) => ({ id: s.id, name: s.name || s.id })),
           fields: H.fieldsOut(proj),
@@ -304,9 +299,23 @@ function register(server) {
           if (dup.length) return H.fail('字段 key 重复，请合并后再提交：' + [...new Set(dup)].join(', '));
         }
         const before = readProject(pid);
-        const r = await hub.call(pid, 'sync_config', payload, 120000);
-        const after = readProject(pid);
-        const renderOk = !r.render || r.render.ok !== false;
+        /* 落盘是服务端职责（与 tools-catalog 写路径一致）：先写 project.json，
+         * 再让前端把内存 tab / 画面切到这份清单。前端离线也照常成功——
+         * 页面下次打开会自动拉到新配置，不再由浏览器回写磁盘。 */
+        const after = Object.assign({}, before, payload);
+        writeProject(pid, after);
+
+        let r = {};
+        let relayError = '';
+        try {
+          r = (await hub.call(pid, 'sync_config', payload, 120000)) || {};
+        } catch (e) {
+          relayError = H.friendlyRelayError(e, '配置已落盘，但浏览器未连接；页面下次打开会自动加载新配置');
+        }
+        /* 中继完成后再广播：本页刚同步过，前端 3 秒内的重复 config 广播会自行跳过，
+         * 只有其它页面会真的重拉配置，避免同一轮配置连渲两次。 */
+        hub.notify(pid, { type: 'refresh', what: 'config', projectId: pid, ts: Date.now() });
+        const renderOk = !relayError && (!r.render || r.render.ok !== false);
         const parity = r.runtime ? parityOf(r.runtime, after)
           : {
             matched: null,
@@ -316,25 +325,29 @@ function register(server) {
           };
 
         const hint = [];
-        hint.push('已按清单覆盖 styles / fields 并落盘（前端 tab + 服务端 project.json 同步更新）');
-        if (!renderOk) hint.push('⚠ 页面重渲染失败：' + ((r.render && r.render.error) || '未知原因'));
+        hint.push('已按清单覆盖 styles / fields 并写入服务端 project.json（落盘不依赖前端在线）');
+        if (relayError) hint.push('⚠ 前端未参与本轮渲染（配置已落盘）：' + relayError);
+        else if (!renderOk) hint.push('⚠ 页面重渲染失败：' + ((r.render && r.render.error) || '未知原因'));
         if (parity.matched === false) hint.push('⚠ 磁盘与 tab 不一致，见 parity 明细');
         if (Array.isArray(r.warn) && r.warn.length) hint.push('⚠ ' + r.warn.join('；'));
 
         return H.text({
           ok: true,
           projectId: pid,
-          savedAt: r.savedAt,
-          render: r.render || null,
+          savedAt: after.updatedAt,
+          render: r.render || (relayError ? { ok: false, error: relayError } : null),
           diff: configDiff(before, after),
           parity,
-          styles: r.styles,
-          fields: r.fields,
+          styles: r.styles || (after.styles || []).map((s) => ({
+            id: s.id, name: s.name || s.id,
+            options: (s.options || []).filter((o) => o && o.key).map((o) => o.key),
+          })),
+          fields: r.fields || (after.fields || []).map((f) => ({ key: f.key, label: f.label || f.key })),
           warn: r.warn || [],
           hint: hint.join('；'),
         });
       } catch (e) {
-        return H.fail(H.friendlyRelayError(e, '浏览器里的页面还是旧版本前端，请刷新编辑页后重试'));
+        return H.fail('配置写入服务端失败：' + H.friendlyRelayError(e, e.message));
       }
     },
   );

@@ -20,6 +20,8 @@ COPY client/package.json client/package-lock.json ./client/
 RUN npm --prefix client ci --no-audit --no-fund
 
 COPY client ./client
+# 设备类型枚举：前端 import 仓库根的 shared/plugin-types.json，与服务端同一份
+COPY shared ./shared
 # Vite 构建本身就带 minify（js / css / html 都在这一步压好）
 RUN npm --prefix client run build
 
@@ -37,6 +39,7 @@ RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 
 # 服务端源码（原样，不压缩）+ Stage 1 构建好的前端（Vite 已 minify）
 COPY server ./server
+COPY shared ./shared
 COPY --from=client-build /build/client/dist ./client/dist
 
 RUN mkdir -p /data

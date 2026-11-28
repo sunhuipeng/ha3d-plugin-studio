@@ -12,8 +12,10 @@
 const fs = require('fs');
 const path = require('path');
 const JSZip = require('jszip');
-const { readProject, modelsDir, listModels, assertPublishTarget } = require('./config');
+const { modelsDir, assertPublishTarget } = require('./config');
 const { buildCatalogManifest, validateCatalog } = require('./catalog-schema');
+const { loadProjectForPack } = require('./pkg-common');
+const { resolveCatalogTypes } = require('./catalog-types');
 const { postInstallZip, savePublishedVersion } = require('./remote-install');
 
 /* 项目 → { manifest, buf, copied, warnings }
@@ -49,14 +51,16 @@ async function buildCatalogPackage(proj, opts) {
 
 /* 导出/发布共用前置：读项目 → 注入模型清单 → 打包 */
 async function prepareCatalogExport(projectId, opts) {
-  let proj;
-  try { proj = readProject(projectId); }
-  catch (e) { throw Object.assign(new Error('project not found'), { code: 'NOT_FOUND' }); }
-  if (!proj.plugin || proj.plugin.kind !== 'catalog') {
-    throw Object.assign(new Error('这个项目不是家具项目（kind 不是 catalog）'), { code: 'INVALID' });
+  const o = opts || {};
+  const proj = loadProjectForPack(projectId, 'catalog');
+  /* 发布 / REST 导出此前不传 types → validateCatalog 回落 FALLBACK_TYPES，home 新增分类的
+   * 家具包「能导出、不能发布」。这里统一兜底到 home 的真实枚举，与 studio_export_catalog 同口径。 */
+  let types = o.types;
+  if (!Array.isArray(types) || !types.length) {
+    const r = await resolveCatalogTypes(1500);
+    types = r.types.map((t) => t.type);
   }
-  proj.models = listModels(projectId);
-  const { manifest, buf, copied, warnings } = await buildCatalogPackage(proj, opts);
+  const { manifest, buf, copied, warnings } = await buildCatalogPackage(proj, { ...o, types });
   return { proj, manifest, buf, copied, warnings };
 }
 

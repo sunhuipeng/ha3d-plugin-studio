@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { frameObject } from './engine/frame';
 import { applyLegacyRenderer } from './engine/three-legacy';
+import { disposeObject3D } from './engine/dispose';
 
 const cache = new Map();   // key: projId/file → dataURL | 'error' | undefined(加载中)
 const revs = new Map();    // key: projId/file → 版本号（材质修复后 +1，强制绕过浏览器缓存）
@@ -43,6 +44,8 @@ export function modelNodes(projId, file) {
       nodesCache.set(key, 'error');
     }
     window.dispatchEvent(new CustomEvent('part-nodes', { detail: key }));
+    /* 节点树只取 parser.json，GLTFLoader 造出来的场景对象没必要留着 */
+    disposeObject3D(gltf.scene);
   }, undefined, () => {
     nodesCache.set(key, 'error');
     window.dispatchEvent(new CustomEvent('part-nodes', { detail: key }));
@@ -90,6 +93,9 @@ export function modelThumbUrl(projId, file) {
       cache.set(key, renderThumb(gltf.scene));
     } catch (e) {
       cache.set(key, 'error');
+    } finally {
+      /* 缩略图已烘焙成 dataURL：GLB 的几何 / 材质 / 贴图一次释放（renderThumb 里也清一遍，重复 dispose 无害） */
+      disposeObject3D(gltf.scene);
     }
     window.dispatchEvent(new CustomEvent('model-thumb', { detail: key }));
   }, undefined, () => {
@@ -115,8 +121,16 @@ function renderThumb(obj) {
   cam.position.copy(camPos);
   cam.lookAt(center);
   const r = getRenderer(96);
-  r.render(scene, cam);
-  return r.domElement.toDataURL('image/png');
+  let url;
+  try {
+    r.render(scene, cam);
+    url = r.domElement.toDataURL('image/png');
+  } finally {
+    /* scene.add(obj) 已把 obj 从 GLTFLoader 原场景摘走，回调里的 dispose(gltf.scene)
+       管不到它 —— 必须在这里自己释放（渲染 / 取 dataURL 已完成，不影响缩略图） */
+    disposeObject3D(obj);
+  }
+  return url;
 }
 
 /* ---------- GLB 内单个节点的缩略图（子列表用）：key 为 file#node ---------- */
@@ -139,6 +153,9 @@ export function nodeThumbUrl(projId, file, node) {
       nodeThumbs.set(key, obj ? renderThumb(obj) : 'error');
     } catch (e) {
       nodeThumbs.set(key, 'error');
+    } finally {
+      /* renderThumb 会把目标节点从 gltf.scene 摘走；这里清剩下没渲染到的兄弟节点 */
+      disposeObject3D(gltf.scene);
     }
     window.dispatchEvent(new CustomEvent('node-thumb', { detail: key }));
   }, undefined, () => {

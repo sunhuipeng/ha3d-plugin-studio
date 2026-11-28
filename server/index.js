@@ -1,4 +1,4 @@
-/* ha3d-plugin-studio 服务入口: npm start → http://localhost:8098 */
+/* ha3d-plugin-studio 服务入口: npm run serve → http://localhost:8098 */
 'use strict';
 
 const http = require('http');
@@ -44,7 +44,7 @@ if (hasDist) {
 } else {
   app.get('/', (req, res) => {
     res.status(503).type('text/plain; charset=utf-8').send(
-      '前端还没构建。先执行一次：\n\n  npm run client:build\n\n然后刷新本页。\n'
+      '前端还没构建。先执行一次：\n\n  npm --prefix client run build\n\n然后刷新本页。\n'
     );
   });
 }
@@ -57,5 +57,5 @@ server.listen(PORT, () => {
   console.log(`ha3d-plugin-studio → http://localhost:${PORT}`);
   console.log(`MCP(SSE) → http://localhost:${PORT}/mcp/sse`);
   console.log(`发布目标: ${remoteTarget().host}（远程安装到 ha-3d-home）`);
-  if (!hasDist) console.warn('⚠ 未找到 client/dist，请先 npm run client:build');
+  if (!hasDist) console.warn('⚠ 未找到 client/dist，请先 npm --prefix client run build');
 });

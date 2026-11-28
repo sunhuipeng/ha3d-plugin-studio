@@ -12,6 +12,31 @@ const H = require('./helpers');
  * 落到家具页只会白等中继超时，提前按项目类型挡掉。
  * view / screenshot / reload 是公共能力：两页共用同一个 ThreeHost 的相机与截图实现，
  * 只是前端注册了不同形状的预览门面（见 ws-client.js 的 ensureViewportStage）。 */
+/* view / screenshot 共有的「相机 + 模型姿态」入参（2-服.7）：原本两处各抄 16 个字段，
+ * 加姿态参数必须双改。抽成常量后两处展开，各自只保留特有字段（itemId / width / height 等）。 */
+const POSE_SHAPE = {
+  /* 模型整体姿态 */
+  modelRotate: z.array(z.number()).length(3).optional().describe('模型整体旋转 [rx,ry,rz]（度，累加）'),
+  modelMove: z.array(z.number()).length(3).optional().describe('模型整体位移 [x,y,z]（米，累加）'),
+  modelSet: z.object({
+    rx: z.number().optional(), ry: z.number().optional(), rz: z.number().optional(),
+    x: z.number().optional(), y: z.number().optional(), z: z.number().optional(),
+  }).optional().describe('模型绝对姿态（覆盖，不累加）'),
+  modelReset: z.boolean().optional().describe('模型姿态归位'),
+  /* 相机 */
+  view: z.enum(H.SCREEN_VIEWS).optional().describe('切到某个预设视角'),
+  azimuth: z.number().optional().describe('绝对方位角（度，0 = 从 +Z 看）'),
+  elevation: z.number().optional().describe('绝对俯仰角（度，0 = 平视，90 = 正上方）'),
+  distance: z.number().optional().describe('相机到目标的距离（米）'),
+  zoom: z.number().optional().describe('距离系数（0.5 更近，2 更远）'),
+  target: z.array(z.number()).length(3).optional().describe('观察目标点 [x,y,z]'),
+  orbitAzimuth: z.number().optional().describe('相对当前水平旋转（度，正值向右）'),
+  orbitElevation: z.number().optional().describe('相对当前俯仰旋转（度，正值向上）'),
+  panX: z.number().optional().describe('水平平移（视口宽度比例，0.1 = 右移 10%）'),
+  panY: z.number().optional().describe('垂直平移（视口高度比例）'),
+  zoomFactor: z.number().optional().describe('相对缩放（>1 拉远，<1 拉近）'),
+};
+
 const COMMON_RELAY = new Set(['reload', 'view', 'screenshot']);
 async function relay(pid, name, args, timeout) {
   if (!COMMON_RELAY.has(name)) H.assertPluginProject(pid);
@@ -137,26 +162,7 @@ function register(server) {
     {
       projectId: z.string().optional(),
       itemId: z.string().optional().describe('家具页专用：先选中这件家具再摆姿态（等价于点击左侧清单；条目 id 见 studio_list_catalog_items）'),
-      /* 模型整体姿态（排查时最常用） */
-      modelRotate: z.array(z.number()).length(3).optional().describe('模型整体旋转 [rx,ry,rz]（度，累加）'),
-      modelMove: z.array(z.number()).length(3).optional().describe('模型整体位移 [x,y,z]（米，累加）'),
-      modelSet: z.object({
-        rx: z.number().optional(), ry: z.number().optional(), rz: z.number().optional(),
-        x: z.number().optional(), y: z.number().optional(), z: z.number().optional(),
-      }).optional().describe('模型绝对姿态（覆盖，不累加）'),
-      modelReset: z.boolean().optional().describe('模型姿态归位'),
-      /* 相机 */
-      view: z.enum(H.SCREEN_VIEWS).optional().describe('切到某个预设视角'),
-      azimuth: z.number().optional().describe('绝对方位角（度，0 = 从 +Z 看）'),
-      elevation: z.number().optional().describe('绝对俯仰角（度，0 = 平视，90 = 正上方）'),
-      distance: z.number().optional().describe('相机到目标的距离（米）'),
-      zoom: z.number().optional().describe('距离系数（0.5 更近，2 更远）'),
-      target: z.array(z.number()).length(3).optional().describe('观察目标点 [x,y,z]'),
-      orbitAzimuth: z.number().optional().describe('相对当前水平旋转（度，正值向右）'),
-      orbitElevation: z.number().optional().describe('相对当前俯仰旋转（度，正值向上）'),
-      panX: z.number().optional().describe('水平平移（视口宽度比例，0.1 = 右移 10%）'),
-      panY: z.number().optional().describe('垂直平移（视口高度比例）'),
-      zoomFactor: z.number().optional().describe('相对缩放（>1 拉远，<1 拉近）'),
+      ...POSE_SHAPE,
     },
     async (args) => {
       try {
@@ -176,24 +182,7 @@ function register(server) {
     {
       projectId: z.string().optional(),
       itemId: z.string().optional().describe('家具页专用：先选中这件家具、等 GLB 加载完再拍（避免拍到切换瞬间的空场景）'),
-      view: z.enum(H.SCREEN_VIEWS).optional().describe('视角预设：iso(四分之三) / front / back / left / right / top / low(低角) / detail(特写)'),
-      azimuth: z.number().optional().describe('绝对方位角（度，0 = 从 +Z 看）'),
-      elevation: z.number().optional().describe('绝对俯仰角（度，0 = 平视，90 = 正上方）'),
-      distance: z.number().optional().describe('相机到目标距离（米）'),
-      zoom: z.number().optional().describe('距离系数（0.5 更近，2 更远）'),
-      target: z.array(z.number()).length(3).optional().describe('观察目标点 [x,y,z]'),
-      orbitAzimuth: z.number().optional().describe('相对当前水平旋转（度，正值向右）'),
-      orbitElevation: z.number().optional().describe('相对当前俯仰旋转（度，正值向上）'),
-      panX: z.number().optional().describe('水平平移（视口宽度比例，0.1 = 右移 10%）'),
-      panY: z.number().optional().describe('垂直平移（视口高度比例）'),
-      zoomFactor: z.number().optional().describe('相对缩放（>1 拉远，<1 拉近）'),
-      modelRotate: z.array(z.number()).length(3).optional().describe('模型整体旋转 [rx,ry,rz]（度，累加）'),
-      modelMove: z.array(z.number()).length(3).optional().describe('模型整体位移 [x,y,z]（米，累加）'),
-      modelSet: z.object({
-        rx: z.number().optional(), ry: z.number().optional(), rz: z.number().optional(),
-        x: z.number().optional(), y: z.number().optional(), z: z.number().optional(),
-      }).optional().describe('模型绝对姿态（覆盖，不累加）'),
-      modelReset: z.boolean().optional().describe('先把模型姿态归位再拍'),
+      ...POSE_SHAPE,
       width: z.number().int().min(64).max(2048).optional(),
       height: z.number().int().min(64).max(2048).optional(),
       withGrid: z.boolean().optional().describe('是否显示地面网格'),

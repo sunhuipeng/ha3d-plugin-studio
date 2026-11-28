@@ -7,11 +7,11 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { modelUrl } from '../thumb';
 import { frameObject } from '../engine/frame';
 import { applyLegacyRenderer } from '../engine/three-legacy';
+import { collectResources, disposeObject3D } from '../engine/dispose';
 
 const props = defineProps({ projId: String, file: String, node: { type: String, default: '' }, fixing: Boolean });
 const emit = defineEmits(['fix']);
 const wrap = ref(null);
-const info = ref(null);      // { meshes, vertices, size: [x,y,z] }
 const loading = ref(false);
 const failed = ref(false);
 
@@ -53,40 +53,47 @@ function loop() {
   if (renderer && scene) renderer.render(scene, camera);
 }
 function clearModel() {
-  if (current && scene) { scene.remove(current); current = null; }
+  if (!current || !scene) return;
+  scene.remove(current);
+  disposeObject3D(current);   // 切模型 / 卸载时释放几何、材质与全部贴图（同 three-host 口径）
+  current = null;
 }
 function load() {
   const seq = ++loadSeq;
-  clearModel(); info.value = null; failed.value = false;
+  clearModel(); failed.value = false;
   if (!props.file) return;
   loading.value = true;
   const url = modelUrl(props.projId, props.file);
   new GLTFLoader().load(url, (gltf) => {
-    if (seq !== loadSeq) return;   // 期间又切了文件：过期结果直接丢弃
+    if (seq !== loadSeq) {          // 期间又切了文件：过期结果直接丢弃，但资源要释放
+      disposeObject3D(gltf.scene);
+      return;
+    }
     loading.value = false;
     clearModel();
     /* node 非空时只显示该节点子树（从场景里摘出来单独放） */
     let target = gltf.scene;
     if (props.node) {
       const o = gltf.scene.getObjectByName(props.node);
-      if (!o) { failed.value = true; return; }
+      if (!o) {
+        failed.value = true;
+        disposeObject3D(gltf.scene);
+        return;
+      }
+      const keep = collectResources(o);   // 兄弟节点可能与目标共享几何/材质，别误删
       o.removeFromParent();
+      disposeObject3D(gltf.scene, keep);
       target = o;
     }
     current = target;
     scene.add(current);
     /* 取景公式与缩略图同源（engine/frame.js）；这里系数略放远，留出可拖拽旋转的余量 */
-    const { size, center, maxDim, camPos } = frameObject(new THREE.Box3().setFromObject(current), {
+    const { center, maxDim, camPos } = frameObject(new THREE.Box3().setFromObject(current), {
       fov: 40, padding: 1.7, dir: { x: 0.65, y: 0.5, z: 0.75 },
     });
     controls.target.copy(center);
     camera.position.copy(camPos);
     camera.near = maxDim / 100; camera.far = maxDim * 20; camera.updateProjectionMatrix();
-    let meshes = 0, vertices = 0;
-    current.traverse((o) => {
-      if (o.isMesh) { meshes++; if (o.geometry?.attributes?.position) vertices += o.geometry.attributes.position.count; }
-    });
-    info.value = { meshes, vertices, size: [size.x, size.y, size.z] };
   }, undefined, () => {
     if (seq !== loadSeq) return;
     loading.value = false; failed.value = true;
@@ -107,6 +114,7 @@ onBeforeUnmount(() => {
   loadSeq++;                       // 在途加载回调全部作废
   window.removeEventListener('resize', resize);
   window.removeEventListener('model-fixed', onFixed);
+  clearModel();
   if (controls) controls.dispose();
   if (renderer) { renderer.dispose(); renderer.domElement && renderer.domElement.remove(); }
 });

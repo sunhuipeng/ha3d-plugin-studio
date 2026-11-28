@@ -10,8 +10,9 @@
 const fs = require('fs');
 const path = require('path');
 const JSZip = require('jszip');
-const { PROJECTS_DIR, safeId, readProject, modelsDir, listModels, assertPublishTarget } = require('./config');
+const { PROJECTS_DIR, safeId, modelsDir, assertPublishTarget } = require('./config');
 const { buildAll, validate } = require('./generator');
+const { loadProjectForPack } = require('./pkg-common');
 const { postInstallZip, savePublishedVersion } = require('./remote-install');
 
 /* 项目打包成内存 zip（proj.models 需已注入模型清单） */
@@ -54,25 +55,14 @@ async function buildProjectZip(projectId) {
  * 返回 { proj, built, buf, copied, warnings }；项目不存在 throw code=NOT_FOUND，
  * 配置有 error 级问题 throw code=INVALID（带 warnings），调用方自行转成各自的错误形态。 */
 async function prepareExportZip(projectId, { bump = false } = {}) {
-  let proj;
-  try { proj = readProject(projectId); }
-  catch (e) { throw Object.assign(new Error('project not found'), { code: 'NOT_FOUND' }); }
-
-  /* 运行时注入 models：validate 的模型检查与打包都要用，不写回文件。
-   * 注意必须先注入再 validate，否则「没有 GLB 模型」的警告恒误报 */
-  proj.models = listModels(projectId);
-
-  /* 家具项目（catalog）不是插件：产物是 item.json + glb 的家具包，走 catalog-pkg.js */
-  if (proj.plugin && proj.plugin.kind === 'catalog') {
-    throw Object.assign(new Error('这是家具项目（catalog），不能导出/发布成插件包；请用「导出家具包」'),
-      { code: 'INVALID', warnings: [] });
-  }
+  /* 读项目 + 注入 models + kind 守卫（注意必须先注入再 validate，否则「没有 GLB 模型」恒误报） */
+  const proj = loadProjectForPack(projectId, null);
 
   const warnings = validate(proj);
   const errs = warnings.filter((w) => w.level === 'error');
   if (errs.length) {
     throw Object.assign(
-      new Error('配置有问题，无法导出: ' + errs.map((w) => w.message || w.text || JSON.stringify(w)).join('; ')),
+      new Error('配置有问题，无法导出: ' + errs.map((w) => w.msg || w.message || w.text || JSON.stringify(w)).join('; ')),
       { code: 'INVALID', warnings },
     );
   }

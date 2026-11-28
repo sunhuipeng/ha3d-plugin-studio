@@ -1,16 +1,16 @@
 # studio MCP 实现归属分析
 
-> 分析日期：2026-11-12。回答的问题：**MCP 的 44 个工具，哪些在服务端实现、哪些在前端实现、哪些前后端协作。**
+> 分析日期：2026-11-12；工具数按 2026-11-28 实点更新为 46。回答的问题：**MCP 的 46 个工具，哪些在服务端实现、哪些在前端实现、哪些前后端协作。**
 
 ## 整体链路
 
 ```
-MCP 客户端(WorkBuddy) ──SSE──▶ 服务端 mcp/sse.js + tools.js（44 工具注册）
+MCP 客户端(WorkBuddy) ──SSE──▶ 服务端 mcp/sse.js + tools.js（46 工具注册）
                                     │
                     ┌───────────────┼────────────────┐
               纯服务端执行      hub.call 中继        hub.notify 广播
            (fs/构建/打包/HTTP)  ▼                   (仅刷新 UI，不影响成败)
-                              前端 ws-client.js 的 handlers 表（18 个执行器）
+                              前端 ws-client.js 的 handlers 表（19 个执行器）
                               编辑页 / 家具页 harness，操作浏览器里的真引擎
 ```
 
@@ -22,7 +22,7 @@ MCP 客户端(WorkBuddy) ──SSE──▶ 服务端 mcp/sse.js + tools.js（44
 
 ---
 
-## 一、纯服务端实现（23 个）——浏览器不用开
+## 一、纯服务端实现（24 个）——浏览器不用开
 
 | 域 | 工具 | 服务端做什么 |
 |---|---|---|
@@ -38,7 +38,7 @@ MCP 客户端(WorkBuddy) ──SSE──▶ 服务端 mcp/sse.js + tools.js（44
 
 ---
 
-## 二、纯前端实现（15 个）——服务端只当中继，页面必须开着
+## 二、纯前端实现（16 个）——服务端只当中继，页面必须开着
 
 服务端 `hub.call(...)` 转发，前端 `ws-client.js` 的 handlers 执行；页面不开 / 超时就失败：
 
@@ -48,6 +48,7 @@ MCP 客户端(WorkBuddy) ──SSE──▶ 服务端 mcp/sse.js + tools.js（44
 | `studio_click`、`studio_label`、`studio_set_entity`、`studio_get_runtime` | `click` / `label` / `set_entity` / `runtime`（`get_runtime` 非同名） | 直接操作浏览器里的插件引擎实例（点击 / 读标签 / 推实体 / 收运行期状态） |
 | `studio_render` | `render` | 触发引擎重绘 |
 | `studio_view`、`studio_screenshot` | 公共 viewport 门面（`ensureViewportStage`） | 编辑页 / 家具页共用同一套相机与截图实现 |
+| `studio_card_screenshot` | `card_screenshot` | 截控制卡预览 DOM → PNG：低频，只核布局合理性，卡内元素状态由人验收 |
 | `studio_reload` | `reload` | 让页面自刷新拉新 bundle |
 | `studio_where` | `where` | 前端回报自己开着哪个项目 / 页面 |
 | `studio_single_window` | 服务端编排多个 `hub.*` 调用 | 多开页面的 keeper 选举与关窗，**执行全在前端**（keeper 由前端 presence：visibilitychange/focus 上报选举） |
@@ -83,7 +84,7 @@ MCP 客户端(WorkBuddy) ──SSE──▶ 服务端 mcp/sse.js + tools.js（44
 1. **前端 harness 是唯一真源**：凡涉及「渲染结果、运行期状态、页面 UI」的操作只能前端做——服务端没有 THREE 引擎，这类工具在页面没开时必然超时失败，这是设计使然。
 2. **混合工具的服务端前置**都是「读盘校验、别把明显错的参数发给浏览器白等超时」，例如 `set_style` 先查 styleId 在不在 styles 里。
 3. **锁和窗口管理完全在前端**：锁不落盘；多窗口 keeper 由前端 presence 选举。
-4. **44 个工具归属速记**：23 纯服务端 + 15 纯前端 + 6 前后端协作。改动某个行为前先按此表判断该落在哪一侧。
+4. **46 个工具归属速记**：24 纯服务端 + 16 纯前端 + 6 前后端协作。改动某个行为前先按此表判断该落在哪一侧。
 
 ## 排查时的注意点（给以后的维护者）
 

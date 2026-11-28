@@ -4,21 +4,14 @@
 const fs = require('fs');
 const path = require('path');
 const express = require('express');
-const { safeFile, safeRemove, ensureDir, modelsDir, listModels, safeId } = require('../lib/config');
-const { splitGlb, splitGlbOne } = require('../lib/split-glb');
-const { fixGlbMaterials } = require('../lib/fixglb');
+const { safeFile, safeRemove, ensureDir, modelsDir, listModels, projectIdGuard } = require('../lib/config');
+const { runGlbTask } = require('../lib/glb-tasks');
 
 module.exports = function modelRoutes() {
   const r = express.Router();
 
-  /* :id 统一守卫：modelsDir 直接拼接 id，不过 safeId 时 ../ 之类可以穿越到任意目录
-   * 读/写/递归删除文件。整条 Router 只此一处校验，各路由拿到的 req.params.id 必为合法 id */
-  r.param('id', (req, res, next, id) => {
-    const sid = safeId(id);
-    if (!sid) return res.status(400).json({ error: 'project id invalid' });
-    req.params.id = sid;
-    next();
-  });
+  /* :id 统一守卫（config.projectIdGuard）：modelsDir 直接拼接 id，整条 Router 只此一处校验 */
+  r.param('id', projectIdGuard);
 
   r.get('/projects/:id/models', (req, res) => {
     res.json({ files: listModels(req.params.id) });
@@ -35,12 +28,12 @@ module.exports = function modelRoutes() {
     res.sendFile(p);
   });
 
-  r.put('/projects/:id/models/:file', express.raw({ type: () => true, limit: '128mb' }), (req, res) => {
+  r.put('/projects/:id/models/:file', express.raw({ type: () => true, limit: '128mb' }), async (req, res) => {
     const file = safeFile(req.params.file);
     if (!file || !file.toLowerCase().endsWith('.glb')) return res.status(400).json({ error: '文件名不合法（仅支持 .glb）' });
     if (!req.body || !req.body.length) return res.status(400).json({ error: '空文件' });
     ensureDir(modelsDir(req.params.id));
-    fs.writeFileSync(path.join(modelsDir(req.params.id), file), req.body);
+    await fs.promises.writeFile(path.join(modelsDir(req.params.id), file), req.body);
     res.json({ ok: true, file, size: req.body.length });
   });
 
@@ -52,21 +45,22 @@ module.exports = function modelRoutes() {
 
   /* 拆分 GLB：默认全拆（每个顶层 node → 独立 .glb）；body 传 { node } 则只导出该节点。
      顶点均烘焙世界变换（新模型节点在原点），写入 models/ */
-  r.post('/projects/:id/models/:file/split', (req, res) => {
+  r.post('/projects/:id/models/:file/split', async (req, res) => {
     const file = safeFile(req.params.file);
     if (!file || !file.toLowerCase().endsWith('.glb')) return res.status(400).json({ error: '文件名不合法（仅支持 .glb）' });
     const p = path.join(modelsDir(req.params.id), file);
     if (!fs.existsSync(p)) return res.status(404).json({ error: 'model not found' });
     try {
       const base = file.replace(/\.glb$/i, '');
-      const buf = fs.readFileSync(p);
+      /* 异步读 + worker 计算：大 GLB 不阻塞事件循环（ws 心跳 / MCP 请求照常响应） */
+      const buf = await fs.promises.readFile(p);
       const node = req.body && typeof req.body.node === 'string' ? req.body.node.trim() : '';
       const dir = modelsDir(req.params.id);
       ensureDir(dir);
 
       if (node) {
-        const one = splitGlbOne(buf, base, node);
-        for (const f of one) fs.writeFileSync(path.join(dir, f.file), f.data);
+        const one = await runGlbTask('splitOne', buf, { base, node });
+        for (const f of one) await fs.promises.writeFile(path.join(dir, f.file), f.data);
         return res.json({
           ok: true,
           single: true,
@@ -76,8 +70,8 @@ module.exports = function modelRoutes() {
         });
       }
 
-      const parts = splitGlb(buf, base);
-      for (const part of parts) fs.writeFileSync(path.join(dir, part.file), part.data);
+      const parts = await runGlbTask('split', buf, { base });
+      for (const part of parts) await fs.promises.writeFile(path.join(dir, part.file), part.data);
       res.json({
         ok: true,
         files: parts.map((x) => ({ file: x.file, node: x.node, size: x.data.length })),
@@ -90,15 +84,15 @@ module.exports = function modelRoutes() {
 
   /* 修复 GLB 材质（过暗/metallic 偏高/压暗扩展）。原地改写、**不留备份**：
    * 修法幂等（修过的不会再动），模型源文件由用户自己保管（git / 素材库） */
-  r.post('/projects/:id/models/:file/fix-materials', (req, res) => {
+  r.post('/projects/:id/models/:file/fix-materials', async (req, res) => {
     const file = safeFile(req.params.file);
     if (!file || !file.toLowerCase().endsWith('.glb')) return res.status(400).json({ error: '文件名不合法（仅支持 .glb）' });
     const p = path.join(modelsDir(req.params.id), file);
     if (!fs.existsSync(p)) return res.status(404).json({ error: 'model not found' });
     try {
-      const buf = fs.readFileSync(p);
-      const ret = fixGlbMaterials(buf);
-      if (ret.changed > 0) fs.writeFileSync(p, ret.data);
+      const buf = await fs.promises.readFile(p);
+      const ret = await runGlbTask('fix', buf);
+      if (ret.changed > 0) await fs.promises.writeFile(p, ret.data);
       res.json({ ok: true, changed: ret.changed, problems: ret.problems, notes: ret.notes,
         message: ret.changed > 0 ? `已修复 ${ret.changed} 处材质问题` : '材质健康，无需修复' });
     } catch (e) {

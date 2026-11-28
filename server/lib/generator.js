@@ -6,7 +6,7 @@
 'use strict';
 
 const { safeId } = require('./config');
-const { FALLBACK_TYPES } = require('./catalog-schema');
+const { FALLBACK_TYPES, bumpVersion } = require('./catalog-schema');
 const { normalizeOptionType } = require('./option-schema');
 const { FIELD_TYPE_VALUES, normalizeFieldType, normalizeEnumValues } = require('./field-schema');
 
@@ -21,12 +21,9 @@ function buildPluginJS(proj) {
 
 function buildManifest(proj, bump) {
   const p = proj.plugin || {};
+  /* patch+1 与家具包共用 catalog-schema.bumpVersion（2-服.2） */
   let version = String(p.version || '1.0.0');
-  if (bump) {
-    const m = version.match(/^(\d+)\.(\d+)\.(\d+)$/);
-    if (m) version = `${m[1]}.${m[2]}.${Number(m[3]) + 1}`;
-    else version = '1.0.1';
-  }
+  if (bump) version = bumpVersion(version);
   /* id 一律 = 项目 id：安装端按它定位/替换插件目录，重复安装永远覆盖同一份，
    * 不再单独维护 projectId 字段（插件 id 输入框只用于展示，写入时以项目 id 为准）
    * kind 只有两类：device（设备 + 门/窗 + 家具，靠 type 区分）与 background。

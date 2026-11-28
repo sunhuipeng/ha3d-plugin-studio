@@ -24,7 +24,7 @@
 export const OPTION_TYPE_VALUES = ['range', 'number', 'select', 'checkbox', 'text'];
 
 /** 类型特有字段对照表：type → 它独有的键（共有键 key/label/def/tip 不在表内） */
-export const OPTION_TYPE_FIELDS = {
+const OPTION_TYPE_FIELDS = {
   range: ['min', 'max', 'step'],
   number: ['step'],
   select: ['choices'],
@@ -33,7 +33,7 @@ export const OPTION_TYPE_FIELDS = {
 };
 
 /** 所有「类型特有」键的全集（归一化/清理时按此遍历） */
-export const OPTION_TYPE_ONLY_KEYS = ['min', 'max', 'step', 'choices'];
+const OPTION_TYPE_ONLY_KEYS = ['min', 'max', 'step', 'choices'];
 
 /** 单个 type 值归一化 */
 export function normalizeOptionType(type) {

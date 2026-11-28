@@ -39,7 +39,7 @@ const DOMAIN_DEFAULTS = {
   button: { state: 'unknown', attributes: { friendly_name: '预览按钮' } },
 };
 
-export function domainOf(eid) {
+function domainOf(eid) {
   const s = String(eid || '');
   const i = s.indexOf('.');
   return i > 0 ? s.slice(0, i) : 'sensor';

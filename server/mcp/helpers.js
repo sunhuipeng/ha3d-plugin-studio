@@ -2,15 +2,16 @@
  *
  * GLB 边界（2026-11-12 定）：服务端只做「拆分」与「修复材质」两类写操作；
  * GLB 的结构 / 顶点 / 包围盒 / 尺寸一律不在服务端解析、也不返回给 AI，
- * 由 MCP 把 .glb 下载到本机后，AI 自己在本地解析（Python / Node.js 直读二进制容器）。详见 README「GLB 处理边界」。
+ * 由 MCP 把 .glb 下载到本机后，AI 自己在本地解析（Python / Node.js 直读二进制容器）。详见 MCP-ARCHITECTURE.md「GLB 处理边界」。
  *
- * 目录结构：
+ * 目录结构（46 个工具，按域拆分）：
  *   mcp/helpers.js         ← 本文件：输出格式 / 项目 id 解析 / 分项输出 / 活动横条
- *   mcp/tools-config.js    get_project / get_code / write_code
- *   mcp/tools-preview.js   set_style / set_option / click / label / reload / view / screenshot / card_screenshot / set_entity / get_runtime
+ *   mcp/tools-config.js    get_project / get_code / write_code / sync_config
+ *   mcp/tools-preview.js   set_style / set_option / render / click / label / reload / view / screenshot / card_screenshot / set_entity / get_runtime
  *   mcp/tools-projects.js  list_projects / create_project / copy_project / set_project_type / where / single_window / open_project
  *   mcp/tools-lock.js      lock_config / unlock_config / get_lock（前端只读锁，服务端只中继）
- *   mcp/tools-models.js    upload / get / list / split / delete / rename / fix_model_materials
+ *   mcp/tools-models.js    upload_model / get_model / list_models / split_model / delete_model / delete_models / rename_model / fix_model_materials
+ *   mcp/tools-catalog.js   list_catalog_items / get_catalog_item / set_catalog_item / upload_catalog_model / delete_catalog_items / get_catalog_types / select_catalog_item / get_catalog_selection / refresh_catalog / export_catalog / publish_catalog
  *   mcp/tools-publish.js   export_project / publish_project
  *   mcp/tools.js           装配入口（buildMcpServer）
  */
@@ -63,6 +64,21 @@ function modelsWithSize(pid) {
   } catch (e) { return []; }
 }
 
+/* GLB 边界提示文案（2-服.10）：模型域 / 家具域多处 tool 描述手抄同一段话，集中一处。
+ * AI 侧「下载 → 本机零依赖解析」的业务边界，措辞必须一致。 */
+const GLB_HINT = {
+  parse: '下载到本机后用 Python 或 Node.js 自己解析（GLB = 12 字节头 + JSON chunk + BIN chunk，读 accessors 即可，零依赖，不要引入 three.js 等第三方库）',
+  parseShort: '用 Python 或 Node.js 自己解析（零依赖，不要引入 three.js 等第三方库）',
+  nodeName: '节点名按 studio_get_model 的 url 下载 glb 后，用 Python 或 Node.js 读 nodes[].name 得到（零依赖，不要引 three.js 等第三方库）',
+  noThree: '零依赖即可，不要引入 three.js 等第三方库',
+};
+
+/* 模型不存在时的统一错误串（2-服.6）：models 域四个工具原本手抄四份 */
+function modelMissingError(pid, name) {
+  const have = modelsWithSize(pid).map((m) => m.file).join(', ') || '（无）';
+  return new Error(`模型不存在: ${name}（该项目现有: ${have}）`);
+}
+
 /* 代码里引用某个模型文件的位置（删/改名后要提醒调用方去改代码，不能静默留死引用） */
 function codeRefLines(pid, fileName) {
   try {
@@ -75,6 +91,8 @@ function codeRefLines(pid, fileName) {
     return out;
   } catch (e) { return []; }
 }
+/* 引用计数版（2-服.8）：list_models 只要个数，不必重复实现一遍行扫描 */
+const codeRefCount = (pid, fileName) => codeRefLines(pid, fileName).length;
 
 /* ---- 分项输出（一站式与分项工具共用，保证字段口径一致） ---- */
 function settingsOut(p) {
@@ -217,7 +235,7 @@ function wrapToolActivity(server) {
 module.exports = {
   text, fail,
   resolveProjectId, requirePid, assertPluginProject, friendlyRelayError,
-  SCREEN_VIEWS, modelsWithSize, codeRefLines,
-  settingsOut, fieldsOut, stylesOut, modelsOut, catalogOut, projectConfig,
+  SCREEN_VIEWS, modelsWithSize, codeRefLines, codeRefCount, modelMissingError, GLB_HINT,
+  settingsOut, fieldsOut, stylesOut, modelsOut, projectConfig,
   wrapToolActivity,
 };

@@ -17,6 +17,6 @@ services:
       HA3D_STUDIO_DATA_DIR: /data
       # MCP 地址: http://主机IP:8098/mcp/sse （WorkBuddy 里添加这个地址即可接入 AI）
       # 发布目标: 页面里配置 remote.host，容器内访问宿主机上的 ha-3d-home 用
-      #   Mac/Windows: http://host.docker.internal:8099
-      #   Linux:       http://宿主机内网IP:8099
+      #   Mac/Windows: http://host.docker.internal:8077
+      #   Linux:       http://宿主机内网IP:8077
     mem_limit: 256m         # GLB 拆分/打包时会多吃一些内存

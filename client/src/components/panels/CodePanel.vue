@@ -4,7 +4,7 @@
  * 行号槽、折叠、语法高亮。编辑内容立即写进 S.proj.customJs 并走全局自动保存（900ms 防抖），
  * 点「运行」或 Cmd/Ctrl+Enter 让插件渲染区按最新代码重建。
  */
-import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
+import { ref, watch, onMounted, onBeforeUnmount, nextTick } from 'vue';
 import { EditorView, basicSetup } from 'codemirror';
 import { keymap } from '@codemirror/view';
 import { EditorState, Compartment } from '@codemirror/state';
@@ -24,6 +24,7 @@ const stale = ref(false);   // 改过但还没运行（跑出来的画面还是�
 let view = null;
 let synced = '';            // 最近一次与服务端对齐的内容
 let applying = false;       // 程序化写入文档期间，别把内容当用户编辑
+let loadSeq = 0;            // 取码竞态令牌：旧请求回来时不得覆盖新编辑/新项目
 
 /* 配置锁：锁定期间代码只读（仍可选中 / 复制，只是不能改） */
 const editable = new Compartment();
@@ -62,24 +63,29 @@ const runKey = {
 };
 
 async function load() {
-  if (!S.proj) { code.value = ''; return; }
+  const seq = ++loadSeq;
+  if (!S.proj) { code.value = ''; applyDoc(); return; }
+  const pid = S.proj.id;
   loading.value = true;
   err.value = '';
   try {
     await saveNow();
-    const d = await api('GET', `/api/projects/${S.proj.id}/build`);
+    if (seq !== loadSeq) return;   // 期间又触发取码/切项目：本次结果作废
+    const d = await api('GET', `/api/projects/${pid}/build`);
+    if (seq !== loadSeq) return;   // 旧响应不得覆盖新编辑内容
     code.value = d.js || '';
     manifest.value = d.manifest || null;
     synced = code.value;
     stale.value = false;
     applyDoc();
   } catch (e) {
+    if (seq !== loadSeq) return;
     err.value = e.message || String(e);
     code.value = '';
     manifest.value = null;
     applyDoc();
   } finally {
-    loading.value = false;
+    if (seq === loadSeq) loading.value = false;
   }
 }
 
@@ -163,7 +169,7 @@ onMounted(async () => {
   load();
 });
 
-onBeforeUnmount(() => { if (view) { view.destroy(); view = null; } });
+onBeforeUnmount(() => { loadSeq++; if (view) { view.destroy(); view = null; } });
 
 watch(() => S.proj && S.proj.id, load);
 /* 切样式不重拉：plugin.js 不随样式变化（styles 由 project-config 在运行时注入），重拉只会打断编辑 */

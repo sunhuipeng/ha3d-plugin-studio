@@ -25,9 +25,11 @@ async function postInstallZip(remote, manifest, buf) {
         'X-Plugin-Version': manifest.version,
       },
       body: buf,
+      signal: AbortSignal.timeout(4000),   // 与 meta.js / catalog-types.js 同口径：home 挂起时不能让工具永久 pending
     });
   } catch (e) {
-    throw new Error(`无法连接 ha-3d-home（${remote.host}）: ${e.message}。请确认主机地址正确、服务已启动`);
+    const why = e && e.name === 'TimeoutError' ? '连接超时（4 秒）' : e.message;
+    throw new Error(`无法连接 ha-3d-home（${remote.host}）: ${why}。请确认主机地址正确、服务已启动`);
   }
   const bodyText = await resp.text();
   if (!resp.ok) {

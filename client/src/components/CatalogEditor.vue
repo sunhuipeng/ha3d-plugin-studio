@@ -80,6 +80,8 @@ function loadSel() {
 
 function view(name) { if (host) host.applyView(name); }
 function fit() { if (host) host.applyView('iso'); }
+/* 清单条目的最小投影（2-组.6）：describe() 与 MCP 门面 listItems() 共用同一口径 */
+const itemBrief = (x) => ({ id: x.id, name: x.name || x.id, model: x.model || '' });
 function toggleGrid() {
   grid.value = !grid.value;
   if (host) host.setGrid(grid.value);
@@ -99,7 +101,7 @@ function describe() {
     size: box ? [box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z]
       .map((n) => Math.round(n * 1000) / 1000) : null,
     camera: host ? host.cameraState() : null,
-    items: items.value.map((x) => ({ id: x.id, name: x.name || x.id, model: x.model || '' })),
+    items: items.value.map(itemBrief),
   };
 }
 
@@ -122,7 +124,7 @@ async function selectItem(itemId) {
 const catalogPreview = {
   kind: 'catalog',
   selectItem,
-  listItems: () => items.value.map((x) => ({ id: x.id, name: x.name || x.id, model: x.model || '' })),
+  listItems: () => items.value.map(itemBrief),
   screenshot: (o) => host && host.snapshot(o || {}),
   /* 暗色模式：切 3D 视口底色 */
   setDark: (on) => host && host.setDark(on),

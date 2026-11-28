@@ -1,0 +1,5 @@
+{
+  "device": ["light", "switch", "sensor", "climate", "water_heater", "cover", "fan", "media_player", "vacuum", "camera", "other"],
+  "wall": ["door", "window"],
+  "furn": ["furniture"]
+}

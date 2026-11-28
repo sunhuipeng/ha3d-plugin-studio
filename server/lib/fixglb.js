@@ -61,14 +61,14 @@ function fixMaterials(gltf) {
   return { changed: n, problems, notes };
 }
 
-/* 解析 GLB → { json, jsonLen }；非 GLB 抛错
- * 布局: magic(0-3) version(4-7) total(8-11) | chunk0 len(12-15) type(16-19) | json... */
+/* 解析 GLB → { json, jsonLen }；与 split-glb 共用 glb-common 解析器（2-服.1）。
+ * 回写依赖「JSON 是首个 chunk」这一 GLB 规范约束，这里显式校验首 chunk 类型，
+ * 顺带补上共享版已有的 version===2 校验（4-服.8）。 */
+const { parseGlb: parseGlbRaw } = require('./glb-common');
 function parseGlb(buf) {
-  if (buf.length < 20 || buf.readUInt32LE(0) !== 0x46546c67) throw new Error('非 GLB 文件');
+  const parsed = parseGlbRaw(buf);
   if (buf.readUInt32LE(16) !== 0x4e4f534a) throw new Error('GLB 首 chunk 不是 JSON');
-  const jsonLen = buf.readUInt32LE(12);
-  const json = JSON.parse(buf.slice(20, 20 + jsonLen).toString('utf8'));
-  return { json, jsonLen };
+  return { json: parsed.json, jsonLen: parsed.jsonLen };
 }
 
 function writeGlb(buf, jsonLen, json) {
