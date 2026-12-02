@@ -5,8 +5,7 @@
   "private": true,
   "description": "图形化 ha-3d-home 插件生成器（GLB 组装 + AI 逻辑生成）",
   "scripts": {
-    "serve": "node server/index.js",
-    "watch": "node --watch --watch-preserve-output server/index.js",
+    "dev": "node scripts/dev-all.cjs",
     "test": "node --import ./tests/resolve-js.mjs --experimental-test-module-mocks --test tests/*.test.mjs",
     "image:nas": "REGISTRY=192.168.31.16:4000 NAMESPACE=sunhuipeng IMAGE=ha3d-plugin-studio PLATFORM=linux/arm64 BUMP=patch bash scripts/push-image.sh",
     "image:public": "PUBLIC=1 REGISTRY=docker.cnb.cool NAMESPACE=sunhuipeng/ha3d-images IMAGE=ha3d-plugin-studio PLATFORM=linux/amd64,linux/arm64 BUMP=none bash scripts/push-image.sh"
