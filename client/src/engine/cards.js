@@ -18,7 +18,7 @@
  * 引擎只维护三件事：
  *   1) type   → 用哪个 Vue 组件渲染（COMPONENTS / componentOf）
  *   2) action → 怎么拼 call_service（domain / service / service_data）
- *   3) rows / columns → 怎么排版（每个数组一行，总 4 列，单元素也按 columns 占位）
+ *   3) rows / columns → 怎么排版（每个数组一行，总 8 列，单元素也按 columns 占位）
  *
  * 除此之外的通用规则（读值、key 解析、禁用态、option 解析）都是无领域知识的：
  *   · 有 attr → 读 entity.attributes[attr]；没 attr → 读 entity.state
@@ -43,8 +43,8 @@
  * **单元素平铺**：所有 single 卡会被容器层收集起来，与「其它插件返回的单个元素」
  * 统一合并成一个 grid 块、固定放在多控件子卡前面（不分出现顺序）。块内每位占几列
  * 由渲染层 CardDevices 按「本块元素数 + 各自 columns」统一算：整块只有 1 个 → 全宽；
- * 多个 → 显式 columns 优先，未配置的默认占 2 列（半行）。写 columns:1 一行最多 4 个、
- * 写 4 独占一行。
+ * 多个 → 显式 columns 优先，未配置的默认占 4 列（半行）。写 columns:2 一行最多 4 个、
+ * 写 8 独占一行。
  *
  * 控件字段池（任何 type 都能带，引擎按 type 各取所需）：
  *   type     switch | bool | range | select | choice | label | button
@@ -64,12 +64,12 @@
  *   domain   覆盖服务域（action 自带域时以 action 为准）
  *   data     固定附加的 service_data（如 { transition: 1 }）
  *   label / unit                 显示文案 / 单位（可写 'attr:unit_of_measurement'）
- *   columns  占 1~4 列。
- *            · 不写 → 一行直接平分（一行至少 1 个、最多 4 个控件，宽度均分；常见默认每行 2 个各占 2 列）。
+ *   columns  占 2~8 列（8 列栅格；「份」= 2 列，老写法 ×2 即等价）。
+ *            · 不写 → 一行直接平分（一行至少 1 个、最多 4 个控件，宽度均分；常见默认每行 2 个各占 4 列）。
  *            · 写 → 严格按指定宽度占列，优先于自动分配。
- *            · 一行里部分写、部分没写 → 写了的按指定宽度，剩下的列由没写的控件平分（每个至少 1 列）。
+ *            · 一行里部分写、部分没写 → 写了的按指定宽度，剩下的列由没写的控件平分（每个至少 2 列）。
  *            · single 卡（与其它插件的单元素一起平铺）→ 不写时占列由渲染层按块决定
- *              （块内只有 1 个成全宽、多个默认 2 列）；写 1 = 一行最多 4 个，写 4 = 独占一行。
+ *              （块内只有 1 个成全宽 8、多个默认 4 列）；写 2 = 一行最多 4 个，写 8 = 独占一行。
  *   min / max / step             range 边界。可写死，也可写 'attr:min' / 'attr:max' / 'attr:step'
  *                                从实体属性取（input_number 倒计时滑块就这么写），取不到回退 0 / 100 / 1
  *   option / options             select / choice 选项，4 种写法：[{value,label}] /
@@ -95,7 +95,12 @@
  * 字符串以 'attr:' 开头时，统一去实体 attributes 取值（拿得到 HA schema 就能自适应，
  * 拿不到时插件直接写静态值 / 静态中文选项，两种都能用）。
  */
-const COLS = 4;
+/* 栅格总列数（2026-12-09：4 → 8，与 ha-3d-home 卡片引擎同步，全部宽度数值翻倍）。
+ * 语义仍是「份」：1 份 = COLS/4 = 2 列。
+ * 老插件里 columns:1/2/3/4 的写法按「份 ×2」迁移成 2/4/6/8，视觉零变化。 */
+const COLS = 8;
+/* 单个控件最小占 2 列（= 1/4 行）。保持「一行最多 4 个控件」。 */
+const MIN_SPAN = 2;
 const TYPES = ['switch', 'bool', 'range', 'select', 'choice', 'label', 'button', 'image'];
 
 /* type → 组件名，一一对应；渲染层（CardGroup / CardDevices）按名字取真实组件。
@@ -177,27 +182,28 @@ function toRows(raw) {
   return { rows: [raw], solo: raw.length === 1 };
 }
 
-/* 一行内的占列规则（总宽 4 列，渲染层用 grid-column: span N）：
- *   · 一行只有一个控件：没写 columns → 占满全宽 4；写了 → 按指定
- *   · 一行多个控件、全没写 → 直接平分（一行 1~4 个，常见默认每行 2 个各占 2 列）
- *   · 一行里部分写、部分没写 → 写了的按指定宽度，剩下的列由没写的控件平分（每个至少 1）
- * 单行总宽超过 4 列时由 CSS grid 自动折行，不会挤压控件。
+/* 一行内的占列规则（总宽 8 列，渲染层用 grid-column: span N）：
+ *   · 一行只有一个控件：没写 columns → 占满全宽 8；写了 → 按指定
+ *   · 一行多个控件、全没写 → 直接平分（一行 1~4 个，常见默认每行 2 个各占 4 列）
+ *   · 一行里部分写、部分没写 → 写了的按指定宽度，剩下的列由没写的控件平分（每个至少 2）
+ * 单行总宽超过 8 列时由 CSS grid 自动折行，不会挤压控件。
  * 注意：这里只管 group（二维数组）的行内排版；single 卡会聚合成网格块，
  * 占列改由渲染层 CardDevices.spanOf 按「块内元素数 + columns」统一决定。 */
 function layoutRow(row) {
   if (!row.length) return;
   if (row.length === 1) {
-    row[0]._span = row[0]._explicit ? clampInt(row[0].columns, 1, COLS) : COLS;
+    row[0]._span = row[0]._explicit ? clampInt(row[0].columns, MIN_SPAN, COLS) : COLS;
     return;
   }
-  const spans = row.map((c) => (c._explicit ? clampInt(c.columns, 1, COLS) : 0));
+  const spans = row.map((c) => (c._explicit ? clampInt(c.columns, MIN_SPAN, COLS) : 0));
   const used = spans.reduce((a, b) => a + b, 0);
   const auto = [];
   spans.forEach((s, i) => { if (!s) auto.push(i); });
   if (!auto.length) { row.forEach((c, i) => { c._span = spans[i]; }); return; }
-  const free = Math.max(auto.length, COLS - used);
-  const each = Math.max(1, Math.floor(free / auto.length));
-  auto.forEach((i, k) => { spans[i] = k === auto.length - 1 ? Math.max(1, free - each * (auto.length - 1)) : each; });
+  /* 未写的平分剩余列，每个至少 MIN_SPAN；剩余不够时退到 MIN_SPAN，由 CSS 折行兜底 */
+  const free = Math.max(MIN_SPAN * auto.length, COLS - used);
+  const each = Math.max(MIN_SPAN, Math.floor(free / auto.length));
+  auto.forEach((i, k) => { spans[i] = k === auto.length - 1 ? Math.max(MIN_SPAN, free - each * (auto.length - 1)) : each; });
   row.forEach((c, i) => { c._span = spans[i]; });
 }
 
@@ -215,7 +221,7 @@ function normalizeNode(spec, env) {
    * { getState, isOn }、没有 entityId，所以趁建树时把主实体 id 存进节点。 */
   const n = { _eid: eid, _powerEid: env.entityId || eid, _explicit: spec.columns !== undefined };
   KEEP.forEach((k) => { if (spec[k] !== undefined) n[k] = spec[k]; });
-  n.columns = clampInt(n.columns, 1, COLS);
+  n.columns = clampInt(n.columns, MIN_SPAN, COLS);
   /* button 没写 label 时用服务名兜底；label 是纯显示，不参与服务相关处理 */
   if (n.type === 'button' && !n.label) {
     const a = n.action;

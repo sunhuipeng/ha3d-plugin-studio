@@ -1,11 +1,11 @@
 <template>
-  <!-- 设备卡的控件渲染器：只按 node.rows 排版（每个子数组一行，总 4 列）。
+  <!-- 设备卡的控件渲染器：只按 node.rows 排版（每个子数组一行，总 8 列）。
        type → 用哪个组件由引擎（CardEngine.componentOf）决定，占几列由引擎算好的 _span 决定。
        纯展示：不读 store、不调 HA、不 emit act —— studio 卡片只预览外观，不反控设备。 -->
   <div class="dc-lines">
     <div class="dc-line" v-for="(row, ri) in node.rows" :key="ri">
       <div v-for="(c, ci) in row" :key="key(c, ci)" class="dc-cell"
-        :style="{ gridColumn: 'span ' + (c._span || 4) }">
+        :style="{ gridColumn: 'span ' + (c._span || 8) }">
         <component v-if="comp(c)" :is="comp(c)" :node="c" />
       </div>
     </div>
@@ -40,6 +40,6 @@ export default {
 
 <style scoped>
 .dc-lines { display: flex; flex-direction: column; gap: 9px; }
-.dc-line { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: center; }
+.dc-line { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; align-items: center; }
 .dc-cell { min-width: 0; }
 </style>

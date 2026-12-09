@@ -1,8 +1,8 @@
 <template>
   <!-- 卡片 body 的块渲染器（全屋 / 房间 / 单设备共用）：
-       · grid 块 = 多个插件返回的「单个元素」聚合，按规则在 4 列栅格里平铺：
+       · grid 块 = 多个插件返回的「单个元素」聚合，按规则在 8 列栅格里平铺：
          整块只有 1 个元素 → 全宽（含插件没写 cards() 的兜底单开关）；
-         多个元素 → 插件显式写了 columns 就按它（1~4），没写默认 2 列（半行，一行两个）。
+         多个元素 → 插件显式写了 columns 就按它（2~8），没写默认 4 列（半行，一行两个）。
          一行最少 1 个、最多 4 个，超出自适应折行。占列统一由本组件的 spanOf 决定。
          switch / bool 统一用 CardToggle 的胶囊（与 group 内的开关完全同一套样式），
          胶囊里显示设备名；其它类型带独立设备名小格。
@@ -66,15 +66,15 @@ export default {
   methods: {
     comp(c) { return COMPONENTS[CardEngine.componentOf(c)] || null; },
     isToggle(c) { return c.type === 'switch' || c.type === 'bool'; },
-    /* 网格块内每位的占列（总 4 列）：
-     *   · 整块只有 1 个元素 → 全宽 4（插件没写 cards() 的兜底单开关也走这里，不再半宽）
-     *   · 多个元素 → 插件显式写了 columns 就按它（夹到 1~4），没写默认 2 列（半行）
-     * 4 列栅格，天然一行 1~4 个；span 之和超 4 时由 CSS grid 自动折行。 */
+    /* 网格块内每位的占列（总 8 列）：
+     *   · 整块只有 1 个元素 → 全宽 8（插件没写 cards() 的兜底单开关也走这里，不再半宽）
+     *   · 多个元素 → 插件显式写了 columns 就按它（夹到 2~8），没写默认 4 列（半行）
+     * 8 列栅格，单个控件最小 2 列 → 天然一行 1~4 个；span 之和超 8 时由 CSS grid 自动折行。 */
     spanOf(items, item) {
-      if (!items || items.length <= 1) return 4;
-      if (!item._explicit) return 2;
+      if (!items || items.length <= 1) return 8;
+      if (!item._explicit) return 4;
       const n = Number(item.columns);
-      return Number.isFinite(n) ? Math.min(4, Math.max(1, Math.round(n))) : 2;
+      return Number.isFinite(n) ? Math.min(8, Math.max(2, Math.round(n))) : 4;
     },
     tileKey(c, i) { return (c._eid || '') + '|' + (c.attr || '') + '|' + i; },
     /* 块的稳定标识 key：用设备实体 id（card 块）或聚合的 solo 实体 id（grid 块），
@@ -97,8 +97,8 @@ export default {
   background: #fff; border-radius: 12px; padding: 10px 12px; min-width: 0;
 }
 
-/* ---- grid：4 列栅格，columns 决定占列 ---- */
-.dc-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+/* ---- grid：8 列栅格，columns 决定占列 ---- */
+.dc-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
 .dc-tile { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 3px; }
 /* 子卡文字尺度与 ha-3d-home 对齐：设备名 11.5px、子卡标题 13.5px。 */
 .dc-tile-name {
