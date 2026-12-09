@@ -1155,16 +1155,17 @@ textarea:not([class]) {
   background: #fcfdff;
 }
 .code-cm .cm-editor { height: 100%; }
-/* 代码区不折行、横向可滚（长行完整摊开，靠滚动条看右侧）：
-   CodeMirror 默认就是 white-space: pre（我们没启用 lineWrapping），
-   这里显式写死，防止上层 pre-wrap / word-break 被继承进来又把长行折断。 */
+/* 代码区自动折行（CodePanel 启用了 EditorView.lineWrapping）：
+   这里必须跟着放开 white-space —— 之前写死 pre 会把 CodeMirror 的折行样式盖掉，
+   长行只能横向滚动。折行后不再有横向滚动条，纵向仍由 .cm-scroller 独自承担。 */
 .code-cm .cm-scroller {
   overflow: auto;
+  overflow-x: hidden;
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
 .code-cm .cm-content,
-.code-cm .cm-line { white-space: pre; }
+.code-cm .cm-line { white-space: pre-wrap; overflow-wrap: anywhere; }
 /* macOS 默认浮层滚动条：强制露出细滚动条，让「能横着滚」一眼可见 */
 .code-cm .cm-scroller::-webkit-scrollbar { width: 10px; height: 10px; }
 .code-cm .cm-scroller::-webkit-scrollbar-track { background: transparent; }

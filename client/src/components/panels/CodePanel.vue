@@ -157,6 +157,7 @@ onMounted(async () => {
       extensions: [
         basicSetup,
         javascript(),
+        EditorView.lineWrapping,   // 长行自动折行，不必横向滚动（CSS 里同步去掉 white-space:pre）
         keymap.of([runKey, tabKey]),
         EditorView.updateListener.of((u) => { if (u.docChanged) onDocChange(); }),
         editable.of(lockExt()),
